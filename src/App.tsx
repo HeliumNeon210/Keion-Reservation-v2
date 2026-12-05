@@ -8,6 +8,7 @@ import NewsPopup from "./components/NewsPopup";
 import { loadSeenNewsIds, markNewsSeen } from "./services/newsSeen";
 import FeedbackModal from "./components/FeedbackModal";
 import type { ApiData, FeedbackContext } from "./types";
+import HelpModal from "./components/HelpModal";
 import {
   addReservations,
   adminAction,
@@ -62,6 +63,7 @@ export default function App() {
     setFeedbackContext(context);
     setShowFeedback(true);
   };
+  const [showHelp, setShowHelp] = useState(false);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(
     () => window.matchMedia("(max-width: 560px)").matches
@@ -222,7 +224,16 @@ export default function App() {
               onChange={(e) => jumpTo(e.target.value)}
             />
           </div>
-          <div className="navspacer" />
+          <div className="navspacer">
+            <button
+              className="helpbtn"
+              onClick={() => setShowHelp(true)}
+              aria-label="使い方（ヘルプ）"
+              title="使い方"
+            >
+              ？
+            </button>
+          </div>
         </div>
         {data ? (
           <>
@@ -348,6 +359,8 @@ export default function App() {
           onClose={() => setShowAdminLogin(false)}
         />
       )}
+
+      {showHelp && <HelpModal onClose={() => setShowHelp(false)} />}
 
       {showAdminPanel && admin && data && (
         <AdminPanel
