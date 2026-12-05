@@ -639,3 +639,57 @@ select {
   font-size: 14px;
   margin-top: 8px;
 }
+
+/* バンド一覧テーブル */
+.bandtablewrap {
+  overflow-x: auto;
+}
+table.bandtable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13.5px;
+}
+table.bandtable th,
+table.bandtable td {
+  border: 1px solid #e3e3e3;
+  padding: 7px 10px;
+  text-align: left;
+  color: #1d2129;
+  white-space: nowrap;
+}
+table.bandtable th {
+  background: #f3fafa;
+  font-weight: bold;
+}
+
+/* 履歴リスト */
+.historylist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.historyitem {
+  border: 1px solid #e3e3e3;
+  border-radius: 12px;
+  padding: 9px 12px;
+  margin-bottom: 8px;
+}
+.historyhead {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: #1d2129;
+}
+.historytime {
+  color: #62676e;
+}
+.historyaction {
+  font-weight: bold;
+}
+.historydetail {
+  font-size: 12px;
+  color: #62676e;
+  margin-top: 4px;
+  word-break: break-all;
+}
