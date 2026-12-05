@@ -337,6 +337,34 @@ select {
   .monthbar .m {
     font-size: 17px;
   }
+  .wrap {
+    padding: 10px 10px 16px;
+  }
+  .card {
+    padding: 6px 14px 10px;
+  }
+  .monthbar {
+    padding: 8px 2px;
+  }
+  .dayrow {
+    padding: 6px 4px 8px;
+  }
+  .dayrow.noslot {
+    padding: 4px 4px;
+  }
+  .dayhead {
+    font-size: 14px;
+    margin-bottom: 2px;
+  }
+  .ev.big {
+    font-size: 13.5px;
+    padding: 6px 10px;
+    margin-top: 5px;
+  }
+  .legend {
+    font-size: 11px;
+    padding: 6px 2px 0;
+  }
   table.cal td {
     height: 108px;
     padding: 5px;
