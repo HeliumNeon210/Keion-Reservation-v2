@@ -10,7 +10,7 @@ body {
 .wrap {
   max-width: 1280px;
   margin: 0 auto;
-  padding: 18px 14px 30px;
+  padding: 12px 14px 24px;
 }
 .card {
   background: #fff;
@@ -80,7 +80,7 @@ table.cal {
 table.cal th {
   font-size: 15px;
   color: #666;
-  padding: 10px 8px;
+  padding: 7px 8px;
   text-align: left;
   font-weight: normal;
   border-top: 1px solid #f0f0f0;
@@ -92,7 +92,7 @@ table.cal th.sat {
   color: #2f6db3;
 }
 table.cal td {
-  height: 150px;
+  height: 124px;
   vertical-align: top;
   padding: 7px;
   border-top: 1px solid #f0f0f0;
@@ -125,7 +125,7 @@ table.cal td.freeday {
   line-height: 1.35;
   border-radius: 6px;
   padding: 3px 6px;
-  margin-top: 5px;
+  margin-top: 4px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
