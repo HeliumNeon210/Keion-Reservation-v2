@@ -28,6 +28,10 @@
  *   あわせてスクリプトプロパティ HISTORY_ALERT にアラートを残し、
  *   doGet の historyAlert として返して管理パネルに警告を出す。
  *   管理者が確認したら、管理者 op の clearHistoryAlert で消す。
+ *   また、doGet / doPost のたびにアラートの履歴への書き写しを試みる
+ *   （flushHistoryAlert_）。シートが回復していれば、誰かのアクセスの
+ *   ついでに「記録漏れがあった」というエントリ（historyMissed）と
+ *   して履歴に残り、アラートは自動で消える。
  *
  * シート構成:
  *   reservations    id, date, startTime, bandName, memberCount, groupId
@@ -98,6 +102,9 @@ function setup() {
 /* ================= HTTP 入口 ================= */
 
 function doGet() {
+  // 残っている履歴アラートがあれば、先に履歴への書き写しを試みる。
+  // 成功すればアラートは消えるので、下の historyAlert も null になる。
+  flushHistoryAlert_();
   return json_({
     ok: true,
     // 履歴の記録に失敗したアラート（無ければ null）。表示は管理パネル内だけ。
@@ -126,6 +133,8 @@ function doGet() {
 
 function doPost(e) {
   try {
+    // 残っている履歴アラートがあれば、本来の処理の前に書き写しを試みる。
+    flushHistoryAlert_();
     var raw = JSON.parse(e.postData.contents);
     var req = unwrapRequest_(raw);
     var action = req.action;
@@ -724,6 +733,51 @@ function readHistoryAlert_() {
 // アラートを消す（管理者 op: clearHistoryAlert から呼ぶ）。
 function clearHistoryAlert_() {
   PropertiesService.getScriptProperties().deleteProperty(HISTORY_ALERT_KEY);
+}
+
+// 残っているアラートを履歴へ書き写す（フラッシュ）。
+// doGet / doPost のたびに呼ばれ、シートが回復していれば、誰かの
+// アクセスのついでにアラートが履歴へ移り、警告は自然に消える。
+// 書き写したエントリは action = "historyMissed" とし、detail に
+// 元のアラート（at / action / actor / error / count）をそのまま残す。
+// パスコード類はアラート自体が持たないので、混ざることはない。
+// 書き写しは logHistory_ を経由しない。logHistory_ は失敗時に
+// saveHistoryAlert_ を呼ぶため、書き写し自体の失敗でアラートが
+// 上書き・増加してしまう。ここでは appendRow_ を直接使い、
+// 成功したときだけアラートを消す。失敗したらアラートはそのまま
+// 残し、次回のアクセスで再試行する。
+// 本来の処理の邪魔をしないよう、例外はすべて握りつぶす。
+function flushHistoryAlert_() {
+  try {
+    var alert = readHistoryAlert_();
+    if (!alert) return;
+    var ts = Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss");
+    appendRow_("history", [
+      ts,
+      "historyMissed",
+      String(alert.actor || ""),
+      JSON.stringify({
+        at: alert.at,
+        action: alert.action,
+        actor: alert.actor,
+        error: alert.error,
+        count: alert.count,
+      }),
+    ]);
+    // 書き写しの最中に新しい失敗が積まれていたら、それは消さない。
+    var after = readHistoryAlert_();
+    if (
+      after &&
+      after.at === alert.at &&
+      after.action === alert.action &&
+      after.count === alert.count
+    ) {
+      clearHistoryAlert_();
+    }
+  } catch (e) {
+    // 書き写しに失敗したらアラートは残す（次回再試行）。
+    // ここでは saveHistoryAlert_ を呼ばない（count を増やさない）。
+  }
 }
 
 // 失敗した操作を履歴に残す（doPost の catch から呼ぶ）。
