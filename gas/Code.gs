@@ -15,6 +15,23 @@
  *   SPREADSHEET_ID を入れれば、紐付きでないシートにも向けられる。
  * - リクエストは data / reservation などの包み方の揺れを吸収して読む。
  * - ID はすべて Utilities.getUuid() で作る（時刻ベースのIDは使わない）。
+ * - ユーザー入力の文字列は sanitizeCell_ を通してからシートに書き、
+ *   先頭の = + - @ による数式インジェクションを防ぐ。
+ * - パスワード照合は CacheService で失敗回数を数え、失敗が溜まった対象は
+ *   照合前に応答を遅らせて総当たりを防ぐ（遅延式。applyAuthDelay_ など）。
+ *   ロックはしないので、正規の利用者が締め出されることはない。
+ * - 失敗した操作も履歴に残す（照合失敗は authFailed、その他は failed）。
+ *   どちらの detail にもパスワード類は入れない。
+ * - 履歴の書き込みは失敗したら少し待って最大2回までやり直し、
+ *   それでも失敗したら握りつぶして本来の操作を通す。握りつぶした
+ *   事実は console.error で実行ログに残す（履歴シートには書けないため）。
+ *   あわせてスクリプトプロパティ HISTORY_ALERT にアラートを残し、
+ *   doGet の historyAlert として返して管理パネルに警告を出す。
+ *   手動で消す手段は無く、警告は書き写しが成功したときにだけ消える。
+ *   また、doGet / doPost のたびにアラートの履歴への書き写しを試みる
+ *   （flushHistoryAlert_）。シートが回復していれば、誰かのアクセスの
+ *   ついでに「記録漏れがあった」というエントリ（historyMissed）と
+ *   して履歴に残り、アラートは自動で消える。
  *
  * シート構成:
  *   reservations    id, date, startTime, bandName, memberCount, groupId
@@ -85,8 +102,13 @@ function setup() {
 /* ================= HTTP 入口 ================= */
 
 function doGet() {
+  // 残っている履歴アラートがあれば、先に履歴への書き写しを試みる。
+  // 成功すればアラートは消えるので、下の historyAlert も null になる。
+  flushHistoryAlert_();
   return json_({
     ok: true,
+    // 履歴の記録に失敗したアラート（無ければ null）。表示は管理パネル内だけ。
+    historyAlert: readHistoryAlert_(),
     reservations: readRows_("reservations").map(function (r) {
       return {
         id: String(r.id),
@@ -111,6 +133,8 @@ function doGet() {
 
 function doPost(e) {
   try {
+    // 残っている履歴アラートがあれば、本来の処理の前に書き写しを試みる。
+    flushHistoryAlert_();
     var raw = JSON.parse(e.postData.contents);
     var req = unwrapRequest_(raw);
     var action = req.action;
@@ -130,6 +154,7 @@ function doPost(e) {
     }
     return json_({ ok: true, result: result });
   } catch (err) {
+    logFailedOperation_(req, err); // 失敗も履歴に残す（エラー自体はそのまま返す）
     return json_({ ok: false, error: String(err && err.message ? err.message : err) });
   }
 }
@@ -215,6 +240,7 @@ function addReservations_(req) {
     });
     logHistory_("reserve", bandName, {
       date: date, hours: hours, ids: created, groupId: groupId,
+      memberCount: memberCount || band.memberCount,
     });
     return { ids: created, groupId: groupId };
   } finally {
@@ -238,15 +264,13 @@ function deleteReservations_(req) {
 
     var actor;
     if (req.adminPasscode) {
-      checkAdmin_(req.adminPasscode);
+      checkAdmin_(req.adminPasscode, "delete");
       actor = "管理者:" + String(req.adminName || "");
     } else {
       var bandName = String(req.bandName || "").trim();
       var band = findBand_(bandName);
       if (!band) throw new Error("バンドが登録されていません");
-      if (String(band.password) !== String(req.password || "")) {
-        throw new Error("パスワードが違います");
-      }
+      verifyBandPassword_(band, String(req.password || ""), "delete");
       var others = targets.filter(function (r) { return String(r.bandName) !== bandName; });
       if (others.length) throw new Error("他のバンドの予約は消せません");
       actor = bandName;
@@ -295,7 +319,7 @@ function findBand_(bandName) {
 function verifyOrRegisterBand_(bandName, password, memberCount) {
   var band = findBand_(bandName);
   if (band) {
-    if (String(band.password) !== password) throw new Error("パスワードが違います");
+    verifyBandPassword_(band, password, "reserve");
     return band;
   }
   appendRow_("bands", [bandName, password, memberCount || "", new Date()]);
@@ -305,16 +329,104 @@ function verifyOrRegisterBand_(bandName, password, memberCount) {
   });
   logHistory_("registerBand", bandName, {
     claimedReservations: existing.map(function (r) { return String(r.id); }),
+    memberCount: memberCount || "",
   });
   return { bandName: bandName, password: password, memberCount: memberCount || "" };
 }
 
+// バンドのパスワード照合（総当たり対策つき）。
+// 失敗が溜まっているバンドは照合前に遅延がかかるが、正しいパスワードは
+// いつでも通る。間違えれば失敗として履歴に残し、合っていればリセットする。
+// context は履歴に残す文脈（"reserve" / "delete" など、操作の種類）。
+function verifyBandPassword_(band, password, context) {
+  var key = authFailKey_("band", String(band.bandName));
+  applyAuthDelay_(key);
+  if (String(band.password) !== String(password)) {
+    noteAuthFailure_(key);
+    logAuthFailure_(String(band.bandName), context);
+    throw authError_("パスワードが違います");
+  }
+  clearAuthFailures_(key);
+}
+
+/* ================= 認証の総当たり対策 ================= */
+
+// 遅延式: パスワード・パスコードの照合に連続で失敗した対象について、
+// 照合の前に Utilities.sleep で応答を遅らせる。失敗回数が増えるほど
+// 遅延は伸び（上限あり）、総当たりは時間的に成立しなくなる。
+// ロック（正しいパスワードでも拒否）はしないので、正規の利用者が
+// 嫌がらせで締め出されることはない。成功するとカウントはリセットされる。
+// 失敗回数は CacheService（スクリプトキャッシュ）に持ち、保持期間が
+// 切れれば自然にリセットされる、という割り切り。
+var AUTH_DELAY_START = 3; // 溜まっている失敗がこの回数以上なら遅延する
+var AUTH_DELAY_STEP_SECONDS = 5; // 失敗が1回増えるごとの遅延の伸び
+var AUTH_DELAY_MAX_SECONDS = 30; // 遅延の上限
+var AUTH_COUNT_SECONDS = 600; // 失敗カウントの保持期間（失敗のたびに延長）
+
+// 対象を区別するキャッシュキー。対象名はそのままキーに使わず
+// エンコードして、キーの長さ上限や特殊文字の影響を受けないようにする。
+function authFailKey_(scope, subject) {
+  return "authfail:" + scope + ":" + Utilities.base64EncodeWebSafe(String(subject || ""));
+}
+
+// 溜まっている失敗回数から遅延秒数を決める。
+// AUTH_DELAY_START 未満は 0、以降は失敗1回ごとに STEP 秒ずつ伸びて MAX で頭打ち。
+function authDelaySeconds_(count) {
+  if (count < AUTH_DELAY_START) return 0;
+  var sec = (count - AUTH_DELAY_START + 1) * AUTH_DELAY_STEP_SECONDS;
+  return Math.min(sec, AUTH_DELAY_MAX_SECONDS);
+}
+
+// 照合の前に必ず呼ぶ。失敗が溜まっている対象は応答を遅らせる。
+function applyAuthDelay_(key) {
+  var count = Number(CacheService.getScriptCache().get(key) || 0);
+  var sec = authDelaySeconds_(count);
+  if (sec > 0) Utilities.sleep(sec * 1000);
+}
+
+// 失敗を1回分記録する。保持期間は失敗のたびに張り直す
+// （間隔を空けると自然にリセットされる）。
+function noteAuthFailure_(key) {
+  var cache = CacheService.getScriptCache();
+  var count = Number(cache.get(key) || 0) + 1;
+  cache.put(key, String(count), AUTH_COUNT_SECONDS);
+}
+
+// 成功したらカウントを消す。
+function clearAuthFailures_(key) {
+  CacheService.getScriptCache().remove(key);
+}
+
+// 照合失敗を履歴に残す。detail は文脈（どの操作での失敗か）だけで、
+// パスワード類は絶対に入れない。記録自体の失敗で本来の認証エラーを
+// 潰さないよう、例外は飲む。
+function logAuthFailure_(actor, context) {
+  try {
+    logHistory_("authFailed", actor, { context: String(context || "") });
+  } catch (ignore) {}
+}
+
+// 照合失敗のエラーに印を付ける。doPost 側の汎用 "failed" 記録で、
+// authFailed として記録済みのものを二重に残さないための印。
+function authError_(message) {
+  var err = new Error(message);
+  err.authFailedLogged = true;
+  return err;
+}
+
 /* ================= 管理者 ================= */
 
-function checkAdmin_(passcode) {
+function checkAdmin_(passcode, context) {
   var expected = PropertiesService.getScriptProperties().getProperty("ADMIN_PASSCODE");
   if (!expected) throw new Error("管理者パスコードが未設定です（スクリプトプロパティ ADMIN_PASSCODE）");
-  if (String(passcode) !== expected) throw new Error("管理者パスコードが違います");
+  var key = authFailKey_("admin", "");
+  applyAuthDelay_(key);
+  if (String(passcode) !== expected) {
+    noteAuthFailure_(key);
+    logAuthFailure_("管理者", context);
+    throw authError_("管理者パスコードが違います");
+  }
+  clearAuthFailures_(key);
 }
 
 // 管理者操作。req.op で分岐する。範囲入力は1時間単位に割って保存する。
@@ -330,7 +442,7 @@ function checkAdmin_(passcode) {
 //     restoreReservations {items: [{date, startTime, bandName, memberCount, groupId}]}
 //       … 削除した予約の復元。items は削除履歴の detail.removed から組み立てる
 function admin_(req) {
-  checkAdmin_(req.adminPasscode);
+  checkAdmin_(req.adminPasscode, "admin:" + String(req.op || ""));
   var actor = "管理者:" + String(req.adminName || "");
   var op = req.op;
   var result = { op: op };
@@ -358,7 +470,7 @@ function admin_(req) {
       var rows = readRowsWithRowNum_("bands");
       var target = rows.filter(function (r) { return String(r.bandName) === String(req.bandName); })[0];
       if (!target) throw new Error("バンドが見つかりません");
-      sheet_("bands").getRange(target._row, 2).setValue(String(req.newPassword || ""));
+      sheet_("bands").getRange(target._row, 2).setValue(sanitizeCell_(String(req.newPassword || "")));
       break;
     }
     case "deleteBand": {
@@ -606,11 +718,179 @@ function readRowsWithRowNum_(name) {
 }
 
 function appendRow_(name, values) {
-  sheet_(name).appendRow(values);
+  sheet_(name).appendRow(values.map(sanitizeCell_));
+}
+
+// シートへ書く文字列の無害化（数式インジェクション対策）。
+// 先頭が = + - @ の文字列は、シートが数式として解釈してしまうため、
+// 先頭に ' を付けて「文字列」として書く。' 自体で始まる文字列も同様
+// （そのままだと ' がテキスト指定の印として消費され、値が変わってしまう）。
+// 付けた ' はシート側で印として消費され、セルに残る値・表示値は元の文字列と
+// 一致するので、読み取り側（getDisplayValues）の比較には影響しない。
+function sanitizeCell_(v) {
+  if (typeof v !== "string" || v === "") return v;
+  var c = v.charAt(0);
+  if (c === "=" || c === "+" || c === "-" || c === "@" || c === "'") {
+    return "'" + v;
+  }
+  return v;
 }
 
 function logHistory_(action, actor, detail) {
-  appendRow_("history", [new Date(), action, actor, JSON.stringify(detail || {})]);
+  // 時刻は日本時間の文字列で記録する（Date のままだとシート側の表示がずれるため）
+  var ts = Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss");
+  var row = [ts, action, actor, JSON.stringify(detail || {})];
+  // 書き込みに失敗したら少し待って最大2回までやり直す。
+  // それでも失敗したら例外は握りつぶして本来の操作を通す
+  // （履歴のために本体機能を止めない）。握りつぶした事実は、
+  // 履歴シートには書けないので実行ログに逃がす
+  // （detail は載せない。パスコード類を含めないため）。
+  var waits = [300, 1000];
+  for (var attempt = 0; ; attempt++) {
+    try {
+      appendRow_("history", row);
+      return;
+    } catch (e) {
+      if (attempt >= waits.length) {
+        console.error(
+          "履歴の書き込みに失敗しました: action=" + action +
+          " actor=" + actor +
+          " error=" + (e && e.message ? e.message : e)
+        );
+        saveHistoryAlert_(action, actor, e);
+        return;
+      }
+      Utilities.sleep(waits[attempt]);
+    }
+  }
+}
+
+/* ================= 履歴アラート ================= */
+
+// 履歴の書き込みがリトライ上限まで失敗した事実を残す置き場所。
+// 履歴シート自体には書けないので、スクリプトプロパティに分けて持つ。
+// doGet の応答（historyAlert）に載せて管理パネルに警告を出し、
+// 手動で消す手段は無く、書き写し（flushHistoryAlert_）が成功した
+// ときにだけ消える。
+var HISTORY_ALERT_KEY = "HISTORY_ALERT";
+
+// アラートを保存する。既存のアラートがあれば count を積み増し、
+// at / action / actor / error は最新の失敗で上書きする。
+// detail は持たないので、パスコード類が混ざることはない。
+// 保存自体の失敗で本来の操作を潰さないよう、例外は飲んで実行ログに逃がす。
+function saveHistoryAlert_(action, actor, err) {
+  try {
+    var prev = readHistoryAlert_();
+    var alert = {
+      at: Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss"),
+      action: String(action || ""),
+      actor: String(actor || ""),
+      error: String(err && err.message ? err.message : err).slice(0, 300),
+      count: (prev && Number(prev.count) ? Number(prev.count) : 0) + 1,
+    };
+    PropertiesService.getScriptProperties().setProperty(
+      HISTORY_ALERT_KEY,
+      JSON.stringify(alert)
+    );
+  } catch (e) {
+    console.error(
+      "履歴アラートの保存にも失敗しました: " +
+        (e && e.message ? e.message : e)
+    );
+  }
+}
+
+// アラートを読む。無ければ null。壊れていたら null として扱う。
+function readHistoryAlert_() {
+  var raw = PropertiesService.getScriptProperties().getProperty(HISTORY_ALERT_KEY);
+  if (!raw) return null;
+  try {
+    var parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      at: String(parsed.at || ""),
+      action: String(parsed.action || ""),
+      actor: String(parsed.actor || ""),
+      error: String(parsed.error || ""),
+      count: Number(parsed.count) || 1,
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+// アラートを消す（flushHistoryAlert_ が書き写し成功時に呼ぶ）。
+function clearHistoryAlert_() {
+  PropertiesService.getScriptProperties().deleteProperty(HISTORY_ALERT_KEY);
+}
+
+// 残っているアラートを履歴へ書き写す（フラッシュ）。
+// doGet / doPost のたびに呼ばれ、シートが回復していれば、誰かの
+// アクセスのついでにアラートが履歴へ移り、警告は自然に消える。
+// 書き写したエントリは action = "historyMissed" とし、detail に
+// 元のアラート（at / action / actor / error / count）をそのまま残す。
+// パスコード類はアラート自体が持たないので、混ざることはない。
+// 書き写しは logHistory_ を経由しない。logHistory_ は失敗時に
+// saveHistoryAlert_ を呼ぶため、書き写し自体の失敗でアラートが
+// 上書き・増加してしまう。ここでは appendRow_ を直接使い、
+// 成功したときだけアラートを消す。失敗したらアラートはそのまま
+// 残し、次回のアクセスで再試行する。
+// 本来の処理の邪魔をしないよう、例外はすべて握りつぶす。
+function flushHistoryAlert_() {
+  try {
+    var alert = readHistoryAlert_();
+    if (!alert) return;
+    var ts = Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss");
+    appendRow_("history", [
+      ts,
+      "historyMissed",
+      String(alert.actor || ""),
+      JSON.stringify({
+        at: alert.at,
+        action: alert.action,
+        actor: alert.actor,
+        error: alert.error,
+        count: alert.count,
+      }),
+    ]);
+    // 書き写しの最中に新しい失敗が積まれていたら、それは消さない。
+    var after = readHistoryAlert_();
+    if (
+      after &&
+      after.at === alert.at &&
+      after.action === alert.action &&
+      after.count === alert.count
+    ) {
+      clearHistoryAlert_();
+    }
+  } catch (e) {
+    // 書き写しに失敗したらアラートは残す（次回再試行）。
+    // ここでは saveHistoryAlert_ を呼ばない（count を増やさない）。
+  }
+}
+
+// 失敗した操作を履歴に残す（doPost の catch から呼ぶ）。
+// パスワード照合の失敗は照合地点で authFailed として記録済みなので、
+// 印（authFailedLogged）の付いたエラーは二重に残さない。
+// detail は操作の種類とエラーメッセージだけ。パスワード類は入れない。
+// 記録自体の失敗で本来のエラーを潰さないよう、例外は飲む。
+function logFailedOperation_(req, err) {
+  try {
+    if (err && err.authFailedLogged) return;
+    if (!req) return;
+    var actor = "";
+    if (req.action === "admin" || req.adminPasscode) {
+      actor = "管理者:" + String(req.adminName || "");
+    } else if (req.bandName) {
+      actor = String(req.bandName).trim();
+    }
+    var detail = {
+      action: String(req.action || ""),
+      error: String(err && err.message ? err.message : err),
+    };
+    if (req.action === "admin") detail.op = String(req.op || "");
+    logHistory_("failed", actor, detail);
+  } catch (ignore) {}
 }
 
 function checkMemberCount_(n) {
