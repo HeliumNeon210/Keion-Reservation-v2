@@ -4,6 +4,7 @@ export interface Reservation {
   startHour: number; // 何時ぴったりで統一（例: 16 は 16:00〜17:00）
   bandName: string;
   memberCount: number;
+  groupId: string; // まとめ予約のグループ。単独予約や引き継ぎ分は空文字のことがある
 }
 
 export interface Slot {
@@ -11,4 +12,17 @@ export interface Slot {
   startHour: number;
   extra: boolean; // 臨時枠かどうか
   reservation: Reservation | null;
+}
+
+// GAS から取得した枠の元データ
+export interface SlotData {
+  weekly: Map<number, number[]>; // 曜日 (0=日〜6=土) → 開始時刻（時）の配列
+  extra: Map<string, number[]>; // 日付 (YYYY-MM-DD) → 開始時刻（時）の配列
+  blocked: Map<string, number[]>; // 日付 (YYYY-MM-DD) → 開始時刻（時）の配列
+}
+
+// 画面が扱うデータ一式
+export interface ApiData {
+  reservations: Reservation[];
+  slotData: SlotData;
 }

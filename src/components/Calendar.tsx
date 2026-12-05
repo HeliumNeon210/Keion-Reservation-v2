@@ -1,4 +1,4 @@
-import type { Reservation } from "../types";
+import type { Reservation, SlotData } from "../types";
 import { slotsForDate, toKey } from "../services/slots";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
@@ -9,10 +9,11 @@ interface Props {
   weeks: number; // 表示する週数（PC: 4、スマホ: 2）
   layout: "grid" | "list"; // PC: 表、スマホ: 縦リスト
   reservations: Reservation[];
+  slotData: SlotData;
   onSelectDay: (date: Date) => void;
 }
 
-export default function Calendar({ start, today, weeks, layout, reservations, onSelectDay }: Props) {
+export default function Calendar({ start, today, weeks, layout, reservations, slotData, onSelectDay }: Props) {
   const days = Array.from({ length: weeks * 7 }, (_, i) => {
     const d = new Date(start);
     d.setDate(start.getDate() + i);
@@ -24,7 +25,7 @@ export default function Calendar({ start, today, weeks, layout, reservations, on
     return (
       <div className="daylist">
         {days.map((d) => {
-          const slots = slotsForDate(d, reservations);
+          const slots = slotsForDate(d, reservations, slotData);
           const hasFree = slots.some((s) => !s.reservation);
           const isToday = toKey(d) === todayKey;
           const wd = WEEKDAYS[d.getDay()];
@@ -82,7 +83,7 @@ export default function Calendar({ start, today, weeks, layout, reservations, on
         {Array.from({ length: weeks }, (_, week) => (
           <tr key={week}>
             {days.slice(week * 7, week * 7 + 7).map((d) => {
-              const slots = slotsForDate(d, reservations);
+              const slots = slotsForDate(d, reservations, slotData);
               const hasFree = slots.some((s) => !s.reservation);
               const isToday = toKey(d) === todayKey;
               return (
