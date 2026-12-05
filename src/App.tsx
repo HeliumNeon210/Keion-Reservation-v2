@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Calendar from "./components/Calendar";
 import DayModal from "./components/DayModal";
 import type { Reservation } from "./types";
@@ -22,9 +22,19 @@ export default function App() {
   const [reservations, setReservations] =
     useState<Reservation[]>(SAMPLE_RESERVATIONS);
   const dateInputRef = useRef<HTMLInputElement>(null);
+  const [isMobile, setIsMobile] = useState(
+    () => window.matchMedia("(max-width: 560px)").matches
+  );
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 560px)");
+    const onChange = (e: MediaQueryListEvent) => setIsMobile(e.matches);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+  const weeks = isMobile ? 2 : 4;
 
   const end = new Date(start);
-  end.setDate(start.getDate() + 13);
+  end.setDate(start.getDate() + weeks * 7 - 1);
 
   const shift = (weeks: number) => {
     const d = new Date(start);
@@ -60,10 +70,10 @@ export default function App() {
             <button className="todaybtn" onClick={() => setStart(startOfWeek(today))}>
               今日
             </button>
-            <button className="arrow" onClick={() => shift(-2)} aria-label="前の2週間">
+            <button className="arrow" onClick={() => shift(-weeks)} aria-label="前へ">
               ‹
             </button>
-            <button className="arrow" onClick={() => shift(2)} aria-label="次の2週間">
+            <button className="arrow" onClick={() => shift(weeks)} aria-label="次へ">
               ›
             </button>
           </div>
@@ -85,6 +95,7 @@ export default function App() {
         <Calendar
           start={start}
           today={today}
+          weeks={weeks}
           reservations={reservations}
           onSelectDay={setSelected}
         />
