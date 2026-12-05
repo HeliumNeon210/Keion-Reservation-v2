@@ -114,6 +114,17 @@ export function deleteReservations(params: {
   return postAction({ action: "deleteReservations", ...params });
 }
 
+// 要望・不具合報告の投稿。認証なしで誰でも送れる（GAS 側で種別と
+// 内容を検証する）。context はエラー報告の文脈を JSON 文字列化したもの。
+export function submitFeedback(params: {
+  type: string;
+  body: string;
+  bandName?: string;
+  context?: string;
+}): Promise<{ id: string }> {
+  return postAction({ action: "submitFeedback", ...params });
+}
+
 // 管理者操作。op は GAS 側 admin_ の分岐名で、Code.gs の定義に合わせる:
 //   addWeeklyRange    { weekday, startHour, endHour }
 //   removeWeekly      { weekday, startTime }
@@ -126,6 +137,9 @@ export function deleteReservations(params: {
 //   changePasscode    { newPasscode }
 //   listBands         → { op, bands: BandInfo[] }
 //   getHistory        → { op, history: HistoryEntry[] }
+//   listFeedback      → { op, feedback: FeedbackEntry[] }
+//   setFeedbackStatus { id, status }
+//   deleteFeedback    { id }
 // 範囲指定は GAS 側で1時間単位の枠に分割される。
 export function adminAction<T = { op: string }>(
   op: string,
