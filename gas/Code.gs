@@ -23,6 +23,8 @@
  *   blocked_slots   date, startTime               （その日だけ消す）
  *   bands           bandName, password, memberCount, createdAt
  *   history         timestamp, action, actor, detail
+ *   news            id, createdAt, text, author, official, important, expiresAt
+ *                   （お知らせ。タブが無ければ初回アクセス時に自動で作る）
  */
 
 // 向け先のスプレッドシートID。空ならスクリプトに紐付いたシートを使う。
@@ -37,6 +39,7 @@ var SHEETS = {
   blocked_slots: ["date", "startTime"],
   bands: ["bandName", "password", "memberCount", "createdAt"],
   history: ["timestamp", "action", "actor", "detail"],
+  news: ["id", "createdAt", "text", "author", "official", "important", "expiresAt"],
 };
 // 元の依頼文の基本時間: 月(1)・火(2)・木(4) は16時台と17時台、金(5)は17時台
 var DEFAULT_WEEKLY = [
@@ -106,6 +109,8 @@ function doGet() {
     blockedSlots: readRows_("blocked_slots").map(function (r) {
       return { date: normalizeDateString(r.date), startTime: normalizeTimeString(r.startTime) };
     }),
+    // お知らせは期限切れでないものだけを、新しい順で返す
+    news: listActiveNews_(),
   });
 }
 
@@ -303,6 +308,124 @@ function verifyOrRegisterBand_(bandName, password, memberCount) {
   return { bandName: bandName, password: password, memberCount: memberCount || "" };
 }
 
+/* ================= 認証の総当たり対策 ================= */
+
+// 遅延式: パスコードの照合に連続で失敗した対象について、照合の前に
+// Utilities.sleep で応答を遅らせる。失敗回数が増えるほど遅延は伸び
+// （上限あり）、総当たりは時間的に成立しなくなる。ロック（正しい
+// パスコードでも拒否）はしない。成功するとカウントはリセットされる。
+// 失敗回数は CacheService（スクリプトキャッシュ）に持ち、保持期間が
+// 切れれば自然にリセットされる、という割り切り。
+var AUTH_DELAY_START = 3; // 溜まっている失敗がこの回数以上なら遅延する
+var AUTH_DELAY_STEP_SECONDS = 5; // 失敗が1回増えるごとの遅延の伸び
+var AUTH_DELAY_MAX_SECONDS = 30; // 遅延の上限
+var AUTH_COUNT_SECONDS = 600; // 失敗カウントの保持期間（失敗のたびに延長）
+
+// 対象を区別するキャッシュキー。対象名はそのままキーに使わず
+// エンコードして、キーの長さ上限や特殊文字の影響を受けないようにする。
+function authFailKey_(scope, subject) {
+  return "authfail:" + scope + ":" + Utilities.base64EncodeWebSafe(String(subject || ""));
+}
+
+// 溜まっている失敗回数から遅延秒数を決める。
+// AUTH_DELAY_START 未満は 0、以降は失敗1回ごとに STEP 秒ずつ伸びて MAX で頭打ち。
+function authDelaySeconds_(count) {
+  if (count < AUTH_DELAY_START) return 0;
+  var sec = (count - AUTH_DELAY_START + 1) * AUTH_DELAY_STEP_SECONDS;
+  return Math.min(sec, AUTH_DELAY_MAX_SECONDS);
+}
+
+// 照合の前に必ず呼ぶ。失敗が溜まっている対象は応答を遅らせる。
+function applyAuthDelay_(key) {
+  var count = Number(CacheService.getScriptCache().get(key) || 0);
+  var sec = authDelaySeconds_(count);
+  if (sec > 0) Utilities.sleep(sec * 1000);
+}
+
+// 失敗を1回分記録する。保持期間は失敗のたびに張り直す
+// （間隔を空けると自然にリセットされる）。
+function noteAuthFailure_(key) {
+  var cache = CacheService.getScriptCache();
+  var count = Number(cache.get(key) || 0) + 1;
+  cache.put(key, String(count), AUTH_COUNT_SECONDS);
+}
+
+// 成功したらカウントを消す。
+function clearAuthFailures_(key) {
+  CacheService.getScriptCache().remove(key);
+}
+
+// 照合失敗を履歴に残す。detail は文脈（どの操作での失敗か）だけで、
+// パスコード類は絶対に入れない。記録自体の失敗で本来の認証エラーを
+// 潰さないよう、例外は飲む。
+function logAuthFailure_(actor, context) {
+  try {
+    logHistory_("authFailed", actor, { context: String(context || "") });
+  } catch (ignore) {}
+}
+
+// 照合失敗のエラーに印を付ける（将来の汎用 "failed" 記録で、
+// authFailed として記録済みのものを二重に残さないための印）。
+function authError_(message) {
+  var err = new Error(message);
+  err.authFailedLogged = true;
+  return err;
+}
+
+/* ================= お知らせ ================= */
+
+// お知らせ1件をフロント向けの形にそろえる。
+// official / important はシート上で TRUE/FALSE の表示文字列になるため、
+// ここで真偽値に戻す。createdAt は投稿時に日本時間の文字列で保存してある。
+function newsItem_(r) {
+  return {
+    id: String(r.id),
+    createdAt: String(r.createdAt || ""),
+    text: String(r.text || ""),
+    author: String(r.author || ""),
+    official: String(r.official).toLowerCase() === "true",
+    important: String(r.important).toLowerCase() === "true",
+    expiresAt: normalizeDateString(r.expiresAt),
+  };
+}
+
+// 全お知らせを新しい順で返す（管理パネルの一覧用。期限切れも含む）。
+function readNews_() {
+  return readRows_("news")
+    .map(newsItem_)
+    .sort(function (a, b) {
+      return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
+    });
+}
+
+// 表示中のお知らせ（期限切れでないもの）を新しい順で返す。
+// 期限判定は日本時間の日付で行い、expiresAt 当日までは表示する。
+function listActiveNews_() {
+  var today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+  return readNews_().filter(function (n) {
+    return !n.expiresAt || today <= n.expiresAt;
+  });
+}
+
+// サイト管理者パスコードの照合。共有の管理者パスコードとは別に、
+// スクリプトプロパティ SITE_ADMIN_PASSCODE で持つ（サイト管理者だけが知る）。
+// 「サイト管理者」名義の投稿・削除にだけ要求する。総当たり対策として
+// 遅延式カウント（キー: siteAdmin）と authFailed の履歴記録の対象にする。
+function checkSiteAdmin_(passcode, context) {
+  var expected = PropertiesService.getScriptProperties().getProperty("SITE_ADMIN_PASSCODE");
+  if (!expected) {
+    throw new Error("サイト管理者パスコードが未設定です（スクリプトプロパティ SITE_ADMIN_PASSCODE）");
+  }
+  var key = authFailKey_("siteAdmin", "");
+  applyAuthDelay_(key);
+  if (String(passcode || "") !== expected) {
+    noteAuthFailure_(key);
+    logAuthFailure_("サイト管理者", context);
+    throw authError_("サイト管理者パスコードが違います");
+  }
+  clearAuthFailures_(key);
+}
+
 /* ================= 管理者 ================= */
 
 function checkAdmin_(passcode) {
@@ -321,6 +444,9 @@ function checkAdmin_(passcode) {
 //     changePasscode {newPasscode} … スクリプトプロパティを書き換える
 //     listBands … 全バンド（パスワード含む）を返す。管理者がサイト上で完結させるため
 //     getHistory … 履歴の最新100件を新しい順で返す
+//     addNews {text, official, important, expiresAt, siteAdminPasscode} … お知らせ投稿
+//     deleteNews {id, siteAdminPasscode} … お知らせ削除（公式分はサイト管理者パスコード必須）
+//     listNews … お知らせ全件（期限切れ含む）を新しい順で返す
 function admin_(req) {
   checkAdmin_(req.adminPasscode);
   var actor = "管理者:" + String(req.adminName || "");
@@ -395,13 +521,65 @@ function admin_(req) {
         });
       break;
     }
+    case "addNews": {
+      var text = String(req.text || "").trim();
+      if (!text) throw new Error("お知らせの本文が空です");
+      if (text.length > 200) throw new Error("お知らせは200字以内にしてください");
+      var official = req.official === true || String(req.official) === "true";
+      var important = req.important === true || String(req.important) === "true";
+      // 「重要」はアップデート等の公式告知のためのもので、サイト管理者だけが出せる
+      if (important && !official) {
+        throw new Error("「重要」にできるのはサイト管理者のお知らせだけです");
+      }
+      if (official) checkSiteAdmin_(req.siteAdminPasscode, "news");
+      var expiresAt = "";
+      if (req.expiresAt) {
+        expiresAt = normalizeDateString(req.expiresAt);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) {
+          throw new Error("掲載期限の日付が不正です");
+        }
+      }
+      var newsId = Utilities.getUuid();
+      appendRow_("news", [
+        newsId,
+        Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss"),
+        text,
+        official ? "サイト管理者" : String(req.adminName || ""),
+        official,
+        important,
+        expiresAt,
+      ]);
+      result.newsId = newsId;
+      break;
+    }
+    case "deleteNews": {
+      var nrows = readRowsWithRowNum_("news");
+      var ntarget = nrows.filter(function (r) { return String(r.id) === String(req.id); })[0];
+      if (!ntarget) throw new Error("お知らせが見つかりません");
+      // 公式のお知らせは、投稿と同じくサイト管理者パスコードがないと消せない
+      if (String(ntarget.official).toLowerCase() === "true") {
+        checkSiteAdmin_(req.siteAdminPasscode, "news");
+      }
+      sheet_("news").deleteRow(ntarget._row);
+      break;
+    }
+    case "listNews":
+      result.news = readNews_();
+      break;
     default:
       throw new Error("不明な op です: " + op);
   }
-  // 履歴にパスコード類（現在のもの・新しいもの・バンドの新しいパスワード）は残さない
+  // 履歴にパスコード類（現在のもの・新しいもの・バンドの新しいパスワード・
+  // サイト管理者パスコード）は残さない
   var detail = {};
   Object.keys(req).forEach(function (k) {
-    if (k === "adminPasscode" || k === "newPasscode" || k === "newPassword") return;
+    if (
+      k === "adminPasscode" ||
+      k === "newPasscode" ||
+      k === "newPassword" ||
+      k === "siteAdminPasscode"
+    )
+      return;
     detail[k] = req[k];
   });
   logHistory_("admin:" + op, actor, detail);
@@ -479,6 +657,13 @@ function computeSlots_(date) {
 
 function sheet_(name) {
   var sh = getSs().getSheetByName(name);
+  if (!sh && name === "news") {
+    // お知らせタブは後から追加された機能なので、既存のシートでも
+    // setup() をやり直さずに使えるよう、無ければここで作る（遅延作成）。
+    sh = getSs().insertSheet(name);
+    sh.appendRow(SHEETS[name]);
+    return sh;
+  }
   if (!sh) throw new Error("シートがありません: " + name + "（setup() を実行してください）");
   return sh;
 }
