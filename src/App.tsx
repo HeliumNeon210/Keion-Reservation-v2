@@ -3,6 +3,9 @@ import Calendar from "./components/Calendar";
 import DayModal from "./components/DayModal";
 import AdminLogin from "./components/AdminLogin";
 import AdminPanel from "./components/AdminPanel";
+import NewsSection from "./components/NewsSection";
+import NewsPopup from "./components/NewsPopup";
+import { loadSeenNewsIds, markNewsSeen } from "./services/newsSeen";
 import type { ApiData } from "./types";
 import {
   addReservations,
@@ -47,6 +50,8 @@ export default function App() {
   );
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
+  // 重要なお知らせのポップアップ確認済み id（この端末の localStorage）
+  const [seenNews, setSeenNews] = useState<string[]>(() => loadSeenNewsIds());
   const dateInputRef = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(
     () => window.matchMedia("(max-width: 560px)").matches
@@ -150,6 +155,22 @@ export default function App() {
     await reload();
   };
 
+  // 未確認の重要なお知らせがあれば、一番新しいものをポップアップで出す。
+  // ポップアップは「最初に目に入れる」ためだけのもので、閉じても
+  // お知らせ欄に固定表示され、いつでも読み返せる。
+  const popupNews = useMemo(() => {
+    if (!data) return null;
+    return (
+      data.news.find((n) => n.important && !seenNews.includes(n.id)) ?? null
+    );
+  }, [data, seenNews]);
+
+  const confirmNews = () => {
+    if (!popupNews) return;
+    markNewsSeen(popupNews.id);
+    setSeenNews(loadSeenNewsIds());
+  };
+
   // 管理者としての予約削除（バンドのパスワード不要、履歴には管理者名が残る）
   const removeAdmin = async (ids: string[]) => {
     if (!admin) throw new Error("管理者モードではありません");
@@ -165,6 +186,7 @@ export default function App() {
   return (
     <div className="wrap">
       <div className="card">
+        {data && <NewsSection news={data.news} />}
         <div className="monthbar">
           <div className="navgroup">
             <button className="todaybtn" onClick={() => setStart(startOfWeek(today))}>
@@ -290,6 +312,8 @@ export default function App() {
           onClose={() => setShowAdminPanel(false)}
         />
       )}
+
+      {popupNews && <NewsPopup item={popupNews} onConfirm={confirmNews} />}
     </div>
   );
 }

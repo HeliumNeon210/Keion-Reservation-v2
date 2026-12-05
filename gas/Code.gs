@@ -40,6 +40,8 @@
  *   blocked_slots   date, startTime               （その日だけ消す）
  *   bands           bandName, password, memberCount, createdAt
  *   history         timestamp, action, actor, detail
+ *   news            id, createdAt, text, author, official, important, expiresAt
+ *                   （お知らせ。タブが無ければ初回アクセス時に自動で作る）
  */
 
 // 向け先のスプレッドシートID。空ならスクリプトに紐付いたシートを使う。
@@ -54,6 +56,7 @@ var SHEETS = {
   blocked_slots: ["date", "startTime"],
   bands: ["bandName", "password", "memberCount", "createdAt"],
   history: ["timestamp", "action", "actor", "detail"],
+  news: ["id", "createdAt", "text", "author", "official", "important", "expiresAt"],
 };
 // 元の依頼文の基本時間: 月(1)・火(2)・木(4) は16時台と17時台、金(5)は17時台
 var DEFAULT_WEEKLY = [
@@ -128,6 +131,8 @@ function doGet() {
     blockedSlots: readRows_("blocked_slots").map(function (r) {
       return { date: normalizeDateString(r.date), startTime: normalizeTimeString(r.startTime) };
     }),
+    // お知らせは期限切れでないものだけを、新しい順で返す
+    news: listActiveNews_(),
   });
 }
 
@@ -414,6 +419,60 @@ function authError_(message) {
   return err;
 }
 
+/* ================= お知らせ ================= */
+
+// お知らせ1件をフロント向けの形にそろえる。
+// official / important はシート上で TRUE/FALSE の表示文字列になるため、
+// ここで真偽値に戻す。createdAt は投稿時に日本時間の文字列で保存してある。
+function newsItem_(r) {
+  return {
+    id: String(r.id),
+    createdAt: String(r.createdAt || ""),
+    text: String(r.text || ""),
+    author: String(r.author || ""),
+    official: String(r.official).toLowerCase() === "true",
+    important: String(r.important).toLowerCase() === "true",
+    expiresAt: normalizeDateString(r.expiresAt),
+  };
+}
+
+// 全お知らせを新しい順で返す（管理パネルの一覧用。期限切れも含む）。
+function readNews_() {
+  return readRows_("news")
+    .map(newsItem_)
+    .sort(function (a, b) {
+      return a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0;
+    });
+}
+
+// 表示中のお知らせ（期限切れでないもの）を新しい順で返す。
+// 期限判定は日本時間の日付で行い、expiresAt 当日までは表示する。
+function listActiveNews_() {
+  var today = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
+  return readNews_().filter(function (n) {
+    return !n.expiresAt || today <= n.expiresAt;
+  });
+}
+
+// サイト管理者パスコードの照合。共有の管理者パスコードとは別に、
+// スクリプトプロパティ SITE_ADMIN_PASSCODE で持つ（サイト管理者だけが知る）。
+// 「サイト管理者」名義の投稿・削除にだけ要求する。総当たり対策として
+// 遅延式カウント（キー: siteAdmin）と authFailed の履歴記録の対象にする。
+function checkSiteAdmin_(passcode, context) {
+  var expected = PropertiesService.getScriptProperties().getProperty("SITE_ADMIN_PASSCODE");
+  if (!expected) {
+    throw new Error("サイト管理者パスコードが未設定です（スクリプトプロパティ SITE_ADMIN_PASSCODE）");
+  }
+  var key = authFailKey_("siteAdmin", "");
+  applyAuthDelay_(key);
+  if (String(passcode || "") !== expected) {
+    noteAuthFailure_(key);
+    logAuthFailure_("サイト管理者", context);
+    throw authError_("サイト管理者パスコードが違います");
+  }
+  clearAuthFailures_(key);
+}
+
 /* ================= 管理者 ================= */
 
 function checkAdmin_(passcode, context) {
@@ -441,6 +500,9 @@ function checkAdmin_(passcode, context) {
 //     getHistory … 履歴の最新100件を新しい順で返す
 //     restoreReservations {items: [{date, startTime, bandName, memberCount, groupId}]}
 //       … 削除した予約の復元。items は削除履歴の detail.removed から組み立てる
+//     addNews {text, official, important, expiresAt, siteAdminPasscode} … お知らせ投稿
+//     deleteNews {id, siteAdminPasscode} … お知らせ削除（公式分はサイト管理者パスコード必須）
+//     listNews … お知らせ全件（期限切れ含む）を新しい順で返す
 function admin_(req) {
   checkAdmin_(req.adminPasscode, "admin:" + String(req.op || ""));
   var actor = "管理者:" + String(req.adminName || "");
@@ -517,14 +579,65 @@ function admin_(req) {
     }
     case "restoreReservations":
       result.restoredIds = restoreReservations_(req);
+    case "addNews": {
+      var text = String(req.text || "").trim();
+      if (!text) throw new Error("お知らせの本文が空です");
+      if (text.length > 200) throw new Error("お知らせは200字以内にしてください");
+      var official = req.official === true || String(req.official) === "true";
+      var important = req.important === true || String(req.important) === "true";
+      // 「重要」はアップデート等の公式告知のためのもので、サイト管理者だけが出せる
+      if (important && !official) {
+        throw new Error("「重要」にできるのはサイト管理者のお知らせだけです");
+      }
+      if (official) checkSiteAdmin_(req.siteAdminPasscode, "news");
+      var expiresAt = "";
+      if (req.expiresAt) {
+        expiresAt = normalizeDateString(req.expiresAt);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) {
+          throw new Error("掲載期限の日付が不正です");
+        }
+      }
+      var newsId = Utilities.getUuid();
+      appendRow_("news", [
+        newsId,
+        Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss"),
+        text,
+        official ? "サイト管理者" : String(req.adminName || ""),
+        official,
+        important,
+        expiresAt,
+      ]);
+      result.newsId = newsId;
+      break;
+    }
+    case "deleteNews": {
+      var nrows = readRowsWithRowNum_("news");
+      var ntarget = nrows.filter(function (r) { return String(r.id) === String(req.id); })[0];
+      if (!ntarget) throw new Error("お知らせが見つかりません");
+      // 公式のお知らせは、投稿と同じくサイト管理者パスコードがないと消せない
+      if (String(ntarget.official).toLowerCase() === "true") {
+        checkSiteAdmin_(req.siteAdminPasscode, "news");
+      }
+      sheet_("news").deleteRow(ntarget._row);
+      break;
+    }
+    case "listNews":
+      result.news = readNews_();
       break;
     default:
       throw new Error("不明な op です: " + op);
   }
-  // 履歴にパスコード類（現在のもの・新しいもの・バンドの新しいパスワード）は残さない
+  // 履歴にパスコード類（現在のもの・新しいもの・バンドの新しいパスワード・
+  // サイト管理者パスコード）は残さない
   var detail = {};
   Object.keys(req).forEach(function (k) {
-    if (k === "adminPasscode" || k === "newPasscode" || k === "newPassword") return;
+    if (
+      k === "adminPasscode" ||
+      k === "newPasscode" ||
+      k === "newPassword" ||
+      k === "siteAdminPasscode"
+    )
+      return;
     detail[k] = req[k];
   });
   logHistory_("admin:" + op, actor, detail);
@@ -683,6 +796,13 @@ function computeSlots_(date) {
 
 function sheet_(name) {
   var sh = getSs().getSheetByName(name);
+  if (!sh && name === "news") {
+    // お知らせタブは後から追加された機能なので、既存のシートでも
+    // setup() をやり直さずに使えるよう、無ければここで作る（遅延作成）。
+    sh = getSs().insertSheet(name);
+    sh.appendRow(SHEETS[name]);
+    return sh;
+  }
   if (!sh) throw new Error("シートがありません: " + name + "（setup() を実行してください）");
   return sh;
 }
