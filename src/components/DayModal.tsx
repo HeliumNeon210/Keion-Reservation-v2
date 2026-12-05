@@ -1,15 +1,22 @@
 import { useState } from "react";
 import type { Reservation, SlotData } from "../types";
-import { slotsForDate } from "../services/slots";
+import { slotsForDate, toKey } from "../services/slots";
 import type { SavedBand } from "../services/credentials";
+import type { AdminSession } from "../services/admin";
+import RangeForm from "./RangeForm";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
+
+function hourStr(h: number): string {
+  return `${String(h).padStart(2, "0")}:00`;
+}
 
 interface Props {
   date: Date;
   reservations: Reservation[];
   slotData: SlotData;
   savedBand: SavedBand | null;
+  admin: AdminSession | null;
   onClose: () => void;
   // 成功したら App 側で再取得してモーダルを閉じる。失敗時は例外を投げる。
   onBook: (
@@ -19,6 +26,10 @@ interface Props {
     memberCount: number
   ) => Promise<void>;
   onDelete: (ids: string[], bandName: string, password: string) => Promise<void>;
+  // 管理者としての削除（バンドのパスワード不要）。成功でモーダルを閉じる。
+  onDeleteAdmin: (ids: string[]) => Promise<void>;
+  // 管理者操作（臨時枠・ブロック）。成功してもモーダルは閉じない。
+  onAdminAction: (op: string, params: Record<string, unknown>) => Promise<void>;
 }
 
 export default function DayModal({
@@ -26,9 +37,12 @@ export default function DayModal({
   reservations,
   slotData,
   savedBand,
+  admin,
   onClose,
   onBook,
   onDelete,
+  onDeleteAdmin,
+  onAdminAction,
 }: Props) {
   const slots = slotsForDate(date, reservations, slotData);
   const [selected, setSelected] = useState<number[]>([]);
@@ -67,20 +81,65 @@ export default function DayModal({
 
   const doDelete = async (ids: string[]) => {
     if (!deleting) return;
-    const isOwn = savedBand !== null && savedBand.bandName === deleting.bandName;
-    const pw = isOwn ? savedBand.password : deletePassword;
-    if (pw === "") {
-      setError("パスワードを入力してください");
+    // 管理者モード中はバンドのパスワードなしで消せる
+    if (!admin) {
+      const isOwn = savedBand !== null && savedBand.bandName === deleting.bandName;
+      const pw = isOwn ? savedBand.password : deletePassword;
+      if (pw === "") {
+        setError("パスワードを入力してください");
+        return;
+      }
+      setBusy(true);
+      setError("");
+      try {
+        await onDelete(ids, deleting.bandName, pw);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "削除に失敗しました");
+        setBusy(false);
+      }
       return;
     }
     setBusy(true);
     setError("");
     try {
-      await onDelete(ids, deleting.bandName, pw);
+      await onDeleteAdmin(ids);
     } catch (e) {
       setError(e instanceof Error ? e.message : "削除に失敗しました");
       setBusy(false);
     }
+  };
+
+  // この日の管理者操作（臨時枠・ブロック）
+  const dateKey = toKey(date);
+  const extraHours = [...(slotData.extra.get(dateKey) ?? [])].sort(
+    (a, b) => a - b
+  );
+  const blockedHours = [...(slotData.blocked.get(dateKey) ?? [])].sort(
+    (a, b) => a - b
+  );
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [adminError, setAdminError] = useState("");
+  const [adminNotice, setAdminNotice] = useState("");
+
+  const runAdmin = async (op: string, params: Record<string, unknown>) => {
+    setAdminBusy(true);
+    setAdminError("");
+    setAdminNotice("");
+    try {
+      await onAdminAction(op, params);
+      setAdminNotice("反映しました");
+    } catch (e) {
+      setAdminError(e instanceof Error ? e.message : "操作に失敗しました");
+    } finally {
+      setAdminBusy(false);
+    }
+  };
+
+  const rangeAdded = (op: string) => async (startHour: number, endHour: number) => {
+    setAdminError("");
+    setAdminNotice("");
+    await onAdminAction(op, { date: dateKey, startHour, endHour });
+    setAdminNotice("反映しました");
   };
 
   const isOwnBand = (r: Reservation) =>
@@ -143,7 +202,11 @@ export default function DayModal({
                       この予約は {group.length} 枠のまとめ予約です。
                     </div>
                   )}
-                  {isOwnBand(r) ? (
+                  {admin ? (
+                    <div className="hint">
+                      管理者モードのため、パスワードなしで消せます
+                    </div>
+                  ) : isOwnBand(r) ? (
                     <div className="hint">
                       この端末に保存されているバンドのため、確認だけで消せます
                     </div>
@@ -241,6 +304,69 @@ export default function DayModal({
             <button className="submit" onClick={submit} disabled={busy}>
               {busy && !deleting ? "送信中…" : "＋ 予約を確定する"}
             </button>
+          </>
+        )}
+
+        {admin && (
+          <>
+            <div className="sect">管理者：この日の臨時枠・ブロック</div>
+
+            <div className="adminrow-label">臨時枠（この日だけ追加される枠）</div>
+            {extraHours.length === 0 ? (
+              <div className="msub">なし</div>
+            ) : (
+              <div className="adminchips">
+                {extraHours.map((h) => (
+                  <span key={h} className="adminchip extra">
+                    {h}:00
+                    <button
+                      className="chipx"
+                      disabled={adminBusy}
+                      aria-label={`${h}:00 の臨時枠を削除`}
+                      onClick={() =>
+                        runAdmin("removeExtra", {
+                          date: dateKey,
+                          startTime: hourStr(h),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <RangeForm onAdd={rangeAdded("addExtraRange")} />
+
+            <div className="adminrow-label">ブロック（この日だけ消える毎週枠）</div>
+            {blockedHours.length === 0 ? (
+              <div className="msub">なし</div>
+            ) : (
+              <div className="adminchips">
+                {blockedHours.map((h) => (
+                  <span key={h} className="adminchip">
+                    {h}:00
+                    <button
+                      className="chipx"
+                      disabled={adminBusy}
+                      aria-label={`${h}:00 のブロックを削除`}
+                      onClick={() =>
+                        runAdmin("removeBlocked", {
+                          date: dateKey,
+                          startTime: hourStr(h),
+                        })
+                      }
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <RangeForm onAdd={rangeAdded("addBlockedRange")} />
+
+            {adminNotice && <div className="okmsg">{adminNotice}</div>}
+            {adminError && <div className="err">{adminError}</div>}
           </>
         )}
       </div>
