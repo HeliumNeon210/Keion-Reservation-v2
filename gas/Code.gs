@@ -22,6 +22,9 @@
  *   ロックはしないので、正規の利用者が締め出されることはない。
  * - 失敗した操作も履歴に残す（照合失敗は authFailed、その他は failed）。
  *   どちらの detail にもパスワード類は入れない。
+ * - 履歴の書き込みは失敗したら少し待って最大2回までやり直し、
+ *   それでも失敗したら握りつぶして本来の操作を通す。握りつぶした
+ *   事実は console.error で実行ログに残す（履歴シートには書けないため）。
  *
  * シート構成:
  *   reservations    id, date, startTime, bandName, memberCount, groupId
@@ -630,7 +633,29 @@ function sanitizeCell_(v) {
 function logHistory_(action, actor, detail) {
   // 時刻は日本時間の文字列で記録する（Date のままだとシート側の表示がずれるため）
   var ts = Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss");
-  appendRow_("history", [ts, action, actor, JSON.stringify(detail || {})]);
+  var row = [ts, action, actor, JSON.stringify(detail || {})];
+  // 書き込みに失敗したら少し待って最大2回までやり直す。
+  // それでも失敗したら例外は握りつぶして本来の操作を通す
+  // （履歴のために本体機能を止めない）。握りつぶした事実は、
+  // 履歴シートには書けないので実行ログに逃がす
+  // （detail は載せない。パスコード類を含めないため）。
+  var waits = [300, 1000];
+  for (var attempt = 0; ; attempt++) {
+    try {
+      appendRow_("history", row);
+      return;
+    } catch (e) {
+      if (attempt >= waits.length) {
+        console.error(
+          "履歴の書き込みに失敗しました: action=" + action +
+          " actor=" + actor +
+          " error=" + (e && e.message ? e.message : e)
+        );
+        return;
+      }
+      Utilities.sleep(waits[attempt]);
+    }
+  }
 }
 
 // 失敗した操作を履歴に残す（doPost の catch から呼ぶ）。
