@@ -1,11 +1,20 @@
 /**
- * 軽音班 講堂予約システム v2 - GAS バックエンド（初稿）
+ * 軽音班 講堂予約システム v2 - GAS バックエンド
  *
  * 仕様の正本は docs/SPEC.md。
  * - 時刻は一旦「何時ぴったり」の1時間単位で統一する
  * - バンド名 + パスワード方式（ログイン画面なし、初回入力で登録）
  * - パスワードは仕様決定により平文で保存する
  * - 管理者は共有パスコード1つ（スクリプトプロパティ ADMIN_PASSCODE）
+ *
+ * 壊れにくさの工夫（現行GAS改良版から取り込み）:
+ * - 日付・時刻は normalizeDateString / normalizeTimeString で必ず
+ *   "yyyy-MM-dd" / "HH:mm" にそろえてから読み書き・比較する。
+ *   スプレッドシートがセルを Date 型に変換しても壊れない。
+ * - スプレッドシートは getSs() で使う瞬間に取得する（先頭で掴まない）。
+ *   SPREADSHEET_ID を入れれば、紐付きでないシートにも向けられる。
+ * - リクエストは data / reservation などの包み方の揺れを吸収して読む。
+ * - ID はすべて Utilities.getUuid() で作る（時刻ベースのIDは使わない）。
  *
  * シート構成:
  *   reservations    id, date, startTime, bandName, memberCount, groupId
@@ -15,6 +24,10 @@
  *   bands           bandName, password, memberCount, createdAt
  *   history         timestamp, action, actor, detail
  */
+
+// 向け先のスプレッドシートID。空ならスクリプトに紐付いたシートを使う。
+// テスト用コピーで試すときは、ここにコピー先のIDを入れるとそちらを向く。
+var SPREADSHEET_ID = "";
 
 var TZ = "Asia/Tokyo";
 var SHEETS = {
@@ -33,12 +46,23 @@ var DEFAULT_WEEKLY = [
   [5, "17:00"],
 ];
 
+/* ================= スプレッドシート取得 ================= */
+
+// 使う瞬間に取得する。ファイル先頭では呼ばない
+// （先頭で getActiveSpreadsheet() を呼ぶと、状況によっては
+//   リクエスト処理が始まる前に落ちて全滅する）。
+function getSs() {
+  return SPREADSHEET_ID
+    ? SpreadsheetApp.openById(SPREADSHEET_ID)
+    : SpreadsheetApp.getActiveSpreadsheet();
+}
+
 /* ================= セットアップ ================= */
 
 // 初回にエディタから手動で1回実行する。シートと見出しを作り、
 // bands・history を含む不足分を追加する。毎週枠が空なら基本時間を入れる。
 function setup() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ss = getSs();
   Object.keys(SHEETS).forEach(function (name) {
     var sh = ss.getSheetByName(name);
     if (!sh) sh = ss.insertSheet(name);
@@ -65,30 +89,32 @@ function doGet() {
     reservations: readRows_("reservations").map(function (r) {
       return {
         id: String(r.id),
-        date: fmtDate_(r.date),
-        startTime: fmtTime_(r.startTime),
+        date: normalizeDateString(r.date),
+        startTime: normalizeTimeString(r.startTime),
         bandName: String(r.bandName),
         memberCount: Number(r.memberCount),
         groupId: String(r.groupId || ""),
       };
     }),
     weeklySlots: readRows_("available_slots").map(function (r) {
-      return { weekday: Number(r.weekday), startTime: fmtTime_(r.startTime) };
+      return { weekday: Number(r.weekday), startTime: normalizeTimeString(r.startTime) };
     }),
     extraSlots: readRows_("extra_slots").map(function (r) {
-      return { date: fmtDate_(r.date), startTime: fmtTime_(r.startTime) };
+      return { date: normalizeDateString(r.date), startTime: normalizeTimeString(r.startTime) };
     }),
     blockedSlots: readRows_("blocked_slots").map(function (r) {
-      return { date: fmtDate_(r.date), startTime: fmtTime_(r.startTime) };
+      return { date: normalizeDateString(r.date), startTime: normalizeTimeString(r.startTime) };
     }),
   });
 }
 
 function doPost(e) {
   try {
-    var req = JSON.parse(e.postData.contents);
+    var raw = JSON.parse(e.postData.contents);
+    var req = unwrapRequest_(raw);
+    var action = req.action;
     var result;
-    switch (req.action) {
+    switch (action) {
       case "addReservations":
         result = addReservations_(req);
         break;
@@ -99,12 +125,42 @@ function doPost(e) {
         result = admin_(req);
         break;
       default:
-        throw new Error("不明な action です: " + req.action);
+        throw new Error("不明な action です: " + action);
     }
     return json_({ ok: true, result: result });
   } catch (err) {
     return json_({ ok: false, error: String(err && err.message ? err.message : err) });
   }
+}
+
+// フロント側の包み方の揺れを吸収する。
+// {action, ...フラット} でも、{action, data: {...}} でも、
+// {action, reservation: {...}} でも、data の中にさらに data があっても読める。
+// 外側（トップレベル）に書かれた値を優先し、内側は不足分の補完に使う。
+function unwrapRequest_(raw) {
+  var req = {};
+  var layers = [];
+  var inner = raw && (raw.data || raw.reservation || raw.payload);
+  if (inner && typeof inner === "object") {
+    layers.push(inner);
+    var deeper = inner.data || inner.reservation || inner.payload;
+    if (deeper && typeof deeper === "object") layers.push(deeper);
+  }
+  // 深い層から先に敷いて、浅い層→トップレベルで上書きする
+  for (var i = layers.length - 1; i >= 0; i--) {
+    Object.keys(layers[i]).forEach(function (k) {
+      req[k] = layers[i][k];
+    });
+  }
+  if (raw && typeof raw === "object") {
+    Object.keys(raw).forEach(function (k) {
+      req[k] = raw[k];
+    });
+  }
+  delete req.data;
+  delete req.reservation;
+  delete req.payload;
+  return req;
 }
 
 /* ================= 予約 ================= */
@@ -114,10 +170,11 @@ function doPost(e) {
 function addReservations_(req) {
   var bandName = String(req.bandName || "").trim();
   var password = String(req.password || "");
-  var date = fmtDate_(req.date);
-  var hours = req.startHours || [];
+  var date = normalizeDateString(req.date);
+  var hours = req.startHours || req.hours || [];
   if (!bandName) throw new Error("バンド名が空です");
   if (!password) throw new Error("パスワードが空です");
+  if (!date) throw new Error("日付が空です");
   if (!hours.length) throw new Error("枠が選ばれていません");
   hours.forEach(function (h) {
     if (!isHour_(h)) throw new Error("時刻は「何時ぴったり」で指定してください: " + h);
@@ -147,9 +204,9 @@ function addReservations_(req) {
       throw new Error("その時間は予約可能枠ではありません: " + notOpen.join(", "));
     }
 
-    var groupId = String(Date.now());
+    var groupId = Utilities.getUuid();
     var created = hours.map(function (h) {
-      var id = groupId + "-" + h;
+      var id = Utilities.getUuid();
       appendRow_("reservations", [
         id, date, hourStr_(h), bandName, memberCount || band.memberCount, groupId,
       ]);
@@ -167,7 +224,8 @@ function addReservations_(req) {
 // 削除。バンド本人（パスワード確認）か、管理者（共有パスコード）のみ。
 // まとめ予約の「1枠だけ」「全部」は、フロントが ids の選び方で表現する。
 function deleteReservations_(req) {
-  var ids = req.ids || [];
+  var ids = req.ids || (req.id ? [req.id] : []);
+  ids = ids.map(function (id) { return String(id); });
   if (!ids.length) throw new Error("削除する予約が選ばれていません");
 
   var lock = LockService.getScriptLock();
@@ -203,7 +261,11 @@ function deleteReservations_(req) {
     logHistory_("delete", actor, {
       ids: ids,
       removed: targets.map(function (r) {
-        return { date: fmtDate_(r.date), startTime: fmtTime_(r.startTime), bandName: String(r.bandName) };
+        return {
+          date: normalizeDateString(r.date),
+          startTime: normalizeTimeString(r.startTime),
+          bandName: String(r.bandName),
+        };
       }),
     });
     return { deleted: ids };
@@ -262,22 +324,22 @@ function admin_(req) {
 
   switch (op) {
     case "addWeeklyRange":
-      addSlots_("available_slots", ["weekday", "startTime"], Number(req.weekday), req);
+      addSlots_("available_slots", Number(req.weekday), req);
       break;
     case "removeWeekly":
-      removeSlot_("available_slots", { weekday: Number(req.weekday), startTime: fmtTime_(req.startTime) });
+      removeSlot_("available_slots", { weekday: Number(req.weekday), startTime: normalizeTimeString(req.startTime) });
       break;
     case "addExtraRange":
-      addSlots_("extra_slots", ["date", "startTime"], fmtDate_(req.date), req);
+      addSlots_("extra_slots", normalizeDateString(req.date), req);
       break;
     case "removeExtra":
-      removeSlot_("extra_slots", { date: fmtDate_(req.date), startTime: fmtTime_(req.startTime) });
+      removeSlot_("extra_slots", { date: normalizeDateString(req.date), startTime: normalizeTimeString(req.startTime) });
       break;
     case "addBlockedRange":
-      addSlots_("blocked_slots", ["date", "startTime"], fmtDate_(req.date), req);
+      addSlots_("blocked_slots", normalizeDateString(req.date), req);
       break;
     case "removeBlocked":
-      removeSlot_("blocked_slots", { date: fmtDate_(req.date), startTime: fmtTime_(req.startTime) });
+      removeSlot_("blocked_slots", { date: normalizeDateString(req.date), startTime: normalizeTimeString(req.startTime) });
       break;
     case "resetBandPassword": {
       var rows = readRowsWithRowNum_("bands");
@@ -301,7 +363,7 @@ function admin_(req) {
 }
 
 // startHour〜endHour の範囲を1時間ずつに割って、重複しない分だけ追加する
-function addSlots_(sheetName, _cols, keyValue, req) {
+function addSlots_(sheetName, keyValue, req) {
   var start = Number(req.startHour);
   var end = Number(req.endHour);
   if (!isHour_(start) || !isHour_(end) || end <= start) {
@@ -311,8 +373,8 @@ function addSlots_(sheetName, _cols, keyValue, req) {
   var existing = readRows_(sheetName);
   for (var h = start; h < end; h++) {
     var dup = existing.some(function (r) {
-      var key = keyCol === "weekday" ? Number(r.weekday) : fmtDate_(r.date);
-      return key === keyValue && fmtTime_(r.startTime) === hourStr_(h);
+      var key = keyCol === "weekday" ? Number(r.weekday) : normalizeDateString(r.date);
+      return key === keyValue && normalizeTimeString(r.startTime) === hourStr_(h);
     });
     if (!dup) appendRow_(sheetName, [keyValue, hourStr_(h)]);
   }
@@ -322,7 +384,7 @@ function removeSlot_(sheetName, match) {
   var rows = readRowsWithRowNum_(sheetName);
   var target = rows.filter(function (r) {
     return Object.keys(match).every(function (k) {
-      var v = k === "weekday" ? Number(r[k]) : k === "date" ? fmtDate_(r[k]) : fmtTime_(r[k]);
+      var v = k === "weekday" ? Number(r[k]) : k === "date" ? normalizeDateString(r[k]) : normalizeTimeString(r[k]);
       return v === match[k];
     });
   })[0];
@@ -335,28 +397,28 @@ function removeSlot_(sheetName, match) {
 function computeSlots_(date) {
   var weekday = new Date(date + "T00:00:00+09:00").getDay();
   var blocked = readRows_("blocked_slots")
-    .filter(function (r) { return fmtDate_(r.date) === date; })
-    .map(function (r) { return fmtTime_(r.startTime); });
+    .filter(function (r) { return normalizeDateString(r.date) === date; })
+    .map(function (r) { return normalizeTimeString(r.startTime); });
   var hours = {};
   readRows_("available_slots")
     .filter(function (r) { return Number(r.weekday) === weekday; })
     .forEach(function (r) {
-      var t = fmtTime_(r.startTime);
+      var t = normalizeTimeString(r.startTime);
       if (blocked.indexOf(t) < 0) hours[t] = { startTime: t, extra: false };
     });
   readRows_("extra_slots")
-    .filter(function (r) { return fmtDate_(r.date) === date; })
+    .filter(function (r) { return normalizeDateString(r.date) === date; })
     .forEach(function (r) {
-      var t = fmtTime_(r.startTime);
+      var t = normalizeTimeString(r.startTime);
       hours[t] = { startTime: t, extra: true };
     });
   var reservations = readRows_("reservations").filter(function (r) {
-    return fmtDate_(r.date) === date;
+    return normalizeDateString(r.date) === date;
   });
   return Object.keys(hours)
     .sort()
     .map(function (t) {
-      var found = reservations.filter(function (r) { return fmtTime_(r.startTime) === t; })[0];
+      var found = reservations.filter(function (r) { return normalizeTimeString(r.startTime) === t; })[0];
       return {
         startTime: t,
         extra: hours[t].extra,
@@ -370,7 +432,7 @@ function computeSlots_(date) {
 /* ================= 共通 ================= */
 
 function sheet_(name) {
-  var sh = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
+  var sh = getSs().getSheetByName(name);
   if (!sh) throw new Error("シートがありません: " + name + "（setup() を実行してください）");
   return sh;
 }
@@ -382,6 +444,8 @@ function readRows_(name) {
   });
 }
 
+// 行をオブジェクトで読む。date / startTime 列は、ここで正規化してから返す
+// （シート側で Date 型に化けていても、以降の比較は文字列同士で一致する）。
 function readRowsWithRowNum_(name) {
   var sh = sheet_(name);
   var values = sh.getDataRange().getValues();
@@ -391,7 +455,10 @@ function readRowsWithRowNum_(name) {
   for (var i = 1; i < values.length; i++) {
     var row = { _row: i + 1 };
     head.forEach(function (h, j) {
-      row[h] = values[i][j];
+      var val = values[i][j];
+      if (h === "date") val = normalizeDateString(val);
+      if (h === "startTime") val = normalizeTimeString(val);
+      row[h] = val;
     });
     rows.push(row);
   }
@@ -423,26 +490,46 @@ function hourStr_(h) {
 }
 
 function hourOf_(timeStr) {
-  return Number(String(timeStr).split(":")[0]);
+  return Number(normalizeTimeString(timeStr).split(":")[0]);
 }
 
-// シートが日付型に変換した値も "YYYY-MM-DD" にそろえる
-function fmtDate_(v) {
-  if (Object.prototype.toString.call(v) === "[object Date]") {
-    return Utilities.formatDate(v, TZ, "yyyy-MM-dd");
+/* ================= 正規化 ================= */
+
+// 日付を "yyyy-MM-dd" にそろえる。
+// Date 型、"2026-12-07"、"2026/12/7"、"2026-12-7"、日時文字列にも対応する。
+function normalizeDateString(d) {
+  if (d === null || d === undefined || d === "") return "";
+  if (Object.prototype.toString.call(d) === "[object Date]") {
+    return Utilities.formatDate(d, TZ, "yyyy-MM-dd");
   }
-  return String(v).slice(0, 10);
+  var s = String(d).trim();
+  var m = s.match(/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/);
+  if (m) {
+    return m[1] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[3]).slice(-2);
+  }
+  return s;
 }
 
-// "16:00" / 時刻型 / "16" などを "HH:00" にそろえる
-function fmtTime_(v) {
-  if (Object.prototype.toString.call(v) === "[object Date]") {
-    return Utilities.formatDate(v, TZ, "HH:00");
+// 時刻を "HH:mm" にそろえる。
+// Date 型（シートが時刻セルを Date 化したもの）、"16:00"、"16:00:00"、
+// "16"、数値の 16 にも対応する。
+function normalizeTimeString(t) {
+  if (t === null || t === undefined || t === "") return "";
+  if (Object.prototype.toString.call(t) === "[object Date]") {
+    return Utilities.formatDate(t, TZ, "HH:mm");
   }
-  var s = String(v);
-  var m = s.match(/^(\d{1,2})(?::(\d{2}))?/);
-  if (!m) return s;
-  return (m[1].length === 1 ? "0" : "") + m[1] + ":00";
+  if (typeof t === "number") {
+    return (t < 10 ? "0" : "") + t + ":00";
+  }
+  var s = String(t).trim();
+  var m = s.match(/^(\d{1,2}):(\d{1,2})/);
+  if (m) {
+    return ("0" + m[1]).slice(-2) + ":" + ("0" + m[2]).slice(-2);
+  }
+  if (/^\d{1,2}$/.test(s)) {
+    return ("0" + s).slice(-2) + ":00";
+  }
+  return s;
 }
 
 function json_(obj) {
