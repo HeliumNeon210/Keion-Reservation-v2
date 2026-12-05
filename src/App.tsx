@@ -1,13 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Calendar from "./components/Calendar";
 import DayModal from "./components/DayModal";
+import AdminLogin from "./components/AdminLogin";
+import AdminPanel from "./components/AdminPanel";
 import type { ApiData } from "./types";
-import { addReservations, deleteReservations, fetchData } from "./services/api";
+import {
+  addReservations,
+  adminAction,
+  deleteReservations,
+  fetchData,
+} from "./services/api";
 import {
   loadSavedBand,
   saveBand,
   type SavedBand,
 } from "./services/credentials";
+import {
+  clearAdminSession,
+  loadAdminSession,
+  saveAdminSession,
+  type AdminSession,
+} from "./services/admin";
 import { toKey } from "./services/slots";
 
 function startOfWeek(d: Date): Date {
@@ -29,6 +42,11 @@ export default function App() {
   const [savedBand, setSavedBand] = useState<SavedBand | null>(() =>
     loadSavedBand()
   );
+  const [admin, setAdmin] = useState<AdminSession | null>(() =>
+    loadAdminSession()
+  );
+  const [showAdminLogin, setShowAdminLogin] = useState(false);
+  const [showAdminPanel, setShowAdminPanel] = useState(false);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(
     () => window.matchMedia("(max-width: 560px)").matches
@@ -95,6 +113,42 @@ export default function App() {
   // 持ち主の保存バンドを上書きしないため）
   const remove = async (ids: string[], bandName: string, password: string) => {
     await deleteReservations({ ids, bandName, password });
+    await reload();
+    setSelected(null);
+  };
+
+  // 管理者モードの出入り。パスコードと名前は sessionStorage に保持する
+  const enterAdmin = (passcode: string, name: string) => {
+    const session: AdminSession = { passcode, name };
+    saveAdminSession(session);
+    setAdmin(session);
+    setShowAdminLogin(false);
+  };
+
+  const exitAdmin = () => {
+    clearAdminSession();
+    setAdmin(null);
+    setShowAdminPanel(false);
+  };
+
+  // 管理者操作: API に送り、最新データを読み直す（画面は閉じない）
+  const runAdmin = async (op: string, params: Record<string, unknown>) => {
+    if (!admin) throw new Error("管理者モードではありません");
+    await adminAction(op, params, {
+      adminPasscode: admin.passcode,
+      adminName: admin.name,
+    });
+    await reload();
+  };
+
+  // 管理者としての予約削除（バンドのパスワード不要、履歴には管理者名が残る）
+  const removeAdmin = async (ids: string[]) => {
+    if (!admin) throw new Error("管理者モードではありません");
+    await deleteReservations({
+      ids,
+      adminPasscode: admin.passcode,
+      adminName: admin.name,
+    });
     await reload();
     setSelected(null);
   };
@@ -166,17 +220,62 @@ export default function App() {
         )}
       </div>
 
+      <div className="footer">
+        {admin ? (
+          <div className="adminbar">
+            <span className="adminstate">
+              管理者モード中：{admin.name}
+            </span>
+            <button
+              className="smallbtn"
+              onClick={() => setShowAdminPanel(true)}
+              disabled={!data}
+            >
+              毎週枠・バンド管理
+            </button>
+            <button className="cancelbtn" onClick={exitAdmin}>
+              終了
+            </button>
+          </div>
+        ) : (
+          <button
+            className="adminlink"
+            onClick={() => setShowAdminLogin(true)}
+          >
+            管理
+          </button>
+        )}
+      </div>
+
       {selected && data && (
         <DayModal
           date={selected}
           reservations={data.reservations}
           slotData={data.slotData}
           savedBand={savedBand}
+          admin={admin}
           onClose={() => setSelected(null)}
           onBook={(hours, bandName, password, memberCount) =>
             book(selected, hours, bandName, password, memberCount)
           }
           onDelete={remove}
+          onDeleteAdmin={removeAdmin}
+          onAdminAction={runAdmin}
+        />
+      )}
+
+      {showAdminLogin && (
+        <AdminLogin
+          onEnter={enterAdmin}
+          onClose={() => setShowAdminLogin(false)}
+        />
+      )}
+
+      {showAdminPanel && admin && data && (
+        <AdminPanel
+          slotData={data.slotData}
+          onAction={runAdmin}
+          onClose={() => setShowAdminPanel(false)}
         />
       )}
     </div>
