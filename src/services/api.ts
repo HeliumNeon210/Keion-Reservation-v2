@@ -1,4 +1,4 @@
-import type { ApiData, Reservation, SlotData } from "../types";
+import type { ApiData, HistoryAlert, Reservation, SlotData } from "../types";
 
 // GAS WebアプリのURL（テスト環境）。本番切り替え時はここを差し替える。
 export const GAS_URL =
@@ -20,6 +20,7 @@ interface RawData {
   weeklySlots: { weekday: number; startTime: string }[];
   extraSlots: { date: string; startTime: string }[];
   blockedSlots: { date: string; startTime: string }[];
+  historyAlert?: HistoryAlert | null;
 }
 
 // "16:00" → 16
@@ -69,7 +70,7 @@ export async function fetchData(): Promise<ApiData> {
     extra: toHourMap(json.extraSlots ?? []),
     blocked: toHourMap(json.blockedSlots ?? []),
   };
-  return { reservations, slotData };
+  return { reservations, slotData, historyAlert: json.historyAlert ?? null };
 }
 
 // POST の共通処理。GAS の都合で Content-Type は text/plain にし、
@@ -126,6 +127,7 @@ export function deleteReservations(params: {
 //   changePasscode    { newPasscode }
 //   listBands         → { op, bands: BandInfo[] }
 //   getHistory        → { op, history: HistoryEntry[] }
+//   clearHistoryAlert 履歴の記録失敗アラートを消す
 // 範囲指定は GAS 側で1時間単位の枠に分割される。
 export function adminAction<T = { op: string }>(
   op: string,
