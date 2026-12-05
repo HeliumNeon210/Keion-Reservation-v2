@@ -9,6 +9,7 @@ import { loadSeenNewsIds, markNewsSeen } from "./services/newsSeen";
 import FeedbackModal from "./components/FeedbackModal";
 import type { ApiData, FeedbackContext } from "./types";
 import HelpModal from "./components/HelpModal";
+import ThemeModal from "./components/ThemeModal";
 import {
   addReservations,
   adminAction,
@@ -27,6 +28,7 @@ import {
   type AdminSession,
 } from "./services/admin";
 import { toKey } from "./services/slots";
+import { applyTheme, loadTheme, saveTheme } from "./services/theme";
 
 function startOfWeek(d: Date): Date {
   const r = new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -64,6 +66,9 @@ export default function App() {
     setShowFeedback(true);
   };
   const [showHelp, setShowHelp] = useState(false);
+  // テーマは端末ごとの設定（localStorage）。この端末の表示だけに効く
+  const [theme, setTheme] = useState<string>(() => loadTheme());
+  const [showTheme, setShowTheme] = useState(false);
   const dateInputRef = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(
     () => window.matchMedia("(max-width: 560px)").matches
@@ -132,6 +137,14 @@ export default function App() {
     await deleteReservations({ ids, bandName, password });
     await reload();
     setSelected(null);
+  };
+
+  // テーマを選んだら即反映し、この端末に保存する
+  const selectTheme = (id: string) => {
+    setTheme(id);
+    applyTheme(id);
+    saveTheme(id);
+    setShowTheme(false);
   };
 
   // 管理者モードの出入り。パスコードと名前は sessionStorage に保持する
@@ -286,6 +299,10 @@ export default function App() {
       </div>
 
       <div className="footer">
+        <button className="themelink" onClick={() => setShowTheme(true)}>
+          <span className="themedot" />
+          テーマ
+        </button>
         {admin ? (
           <div className="adminbar">
             <span className="adminstate">
@@ -374,6 +391,13 @@ export default function App() {
       )}
 
       {popupNews && <NewsPopup item={popupNews} onConfirm={confirmNews} />}
+      {showTheme && (
+        <ThemeModal
+          current={theme}
+          onSelect={selectTheme}
+          onClose={() => setShowTheme(false)}
+        />
+      )}
     </div>
   );
 }
