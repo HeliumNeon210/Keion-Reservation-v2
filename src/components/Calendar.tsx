@@ -6,12 +6,13 @@ const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 interface Props {
   start: Date; // 表示開始日（日曜）
   today: Date;
+  weeks: number; // 表示する週数（PC: 4、スマホ: 2）
   reservations: Reservation[];
   onSelectDay: (date: Date) => void;
 }
 
-export default function Calendar({ start, today, reservations, onSelectDay }: Props) {
-  const days = Array.from({ length: 14 }, (_, i) => {
+export default function Calendar({ start, today, weeks, reservations, onSelectDay }: Props) {
+  const days = Array.from({ length: weeks * 7 }, (_, i) => {
     const d = new Date(start);
     d.setDate(start.getDate() + i);
     return d;
@@ -30,7 +31,7 @@ export default function Calendar({ start, today, reservations, onSelectDay }: Pr
         </tr>
       </thead>
       <tbody>
-        {[0, 1].map((week) => (
+        {Array.from({ length: weeks }, (_, week) => (
           <tr key={week}>
             {days.slice(week * 7, week * 7 + 7).map((d) => {
               const slots = slotsForDate(d, reservations);
