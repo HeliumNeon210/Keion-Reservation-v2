@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BandInfo, HistoryEntry, SlotData } from "../types";
+import type { BandInfo, FeedbackEntry, HistoryEntry, SlotData } from "../types";
 import type { AdminSession } from "../services/admin";
 import { adminAction } from "../services/api";
 import RangeForm from "./RangeForm";
@@ -20,9 +20,27 @@ function hourStr(h: number): string {
   return `${String(h).padStart(2, "0")}:00`;
 }
 
+// エラー報告の文脈（JSON文字列）を、読める形の要約にする。
+// パースできない場合はそのまま（短く）出す。
+function contextSummary(raw: string): string {
+  if (!raw) return "";
+  try {
+    const c = JSON.parse(raw) as Record<string, unknown>;
+    const parts: string[] = [];
+    if (c.operation) parts.push(`操作: ${String(c.operation)}`);
+    if (c.message) parts.push(`エラー: ${String(c.message)}`);
+    if (c.params) parts.push(String(c.params));
+    if (c.at) parts.push(`発生: ${String(c.at)}`);
+    if (c.userAgent) parts.push(`環境: ${String(c.userAgent)}`);
+    return parts.length ? parts.join(" ／ ") : raw;
+  } catch {
+    return raw;
+  }
+}
+
 // 管理者モード中に開くパネル。
 // 毎週枠の編集、バンドの一覧・パスワードリセット・削除、
-// 管理者パスコードの変更、操作履歴の確認をここで行う。
+// 管理者パスコードの変更、操作履歴と要望・報告の確認をここで行う。
 // 管理者の日常操作はこのサイト上で完結し、シートやエディタは触らない。
 // （その日の臨時枠・ブロックは日モーダル内の管理者セクションで扱う）
 export default function AdminPanel({
@@ -45,6 +63,9 @@ export default function AdminPanel({
   const [bandsError, setBandsError] = useState("");
   const [history, setHistory] = useState<HistoryEntry[] | null>(null);
   const [historyError, setHistoryError] = useState("");
+  const [feedback, setFeedback] = useState<FeedbackEntry[] | null>(null);
+  const [feedbackError, setFeedbackError] = useState("");
+  const [confirmDeleteFeedback, setConfirmDeleteFeedback] = useState("");
   const [nextPasscode, setNextPasscode] = useState("");
   const [confirmPasscode, setConfirmPasscode] = useState("");
 
@@ -80,9 +101,57 @@ export default function AdminPanel({
     }
   };
 
+  const loadFeedback = async () => {
+    setFeedbackError("");
+    try {
+      const res = await adminAction<{ op: string; feedback: FeedbackEntry[] }>(
+        "listFeedback",
+        {},
+        creds
+      );
+      setFeedback(res.feedback ?? []);
+    } catch (e) {
+      setFeedbackError(e instanceof Error ? e.message : "要望・報告を取得できませんでした");
+    }
+  };
+
+  // 要望・報告の対応状況の切り替えと削除。終わったら一覧を取り直す。
+  const setFeedbackStatus = async (entry: FeedbackEntry) => {
+    const next = entry.status === "対応済み" ? "未対応" : "対応済み";
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await adminAction("setFeedbackStatus", { id: entry.id, status: next }, creds);
+      setNotice("反映しました");
+      void loadFeedback();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "操作に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteFeedbackItem = async (entry: FeedbackEntry) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await adminAction("deleteFeedback", { id: entry.id }, creds);
+      setConfirmDeleteFeedback("");
+      setNotice("削除しました");
+      void loadFeedback();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "削除に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   useEffect(() => {
     void loadBands();
     void loadHistory();
+    void loadFeedback();
     // 開いたときの1回だけ取得する（creds はその時点のものを使う）
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -159,7 +228,7 @@ export default function AdminPanel({
           ×
         </button>
         <h2>管理パネル</h2>
-        <div className="msub">毎週枠・バンド・パスコード・履歴の管理</div>
+        <div className="msub">毎週枠・バンド・パスコード・履歴・要望の管理</div>
 
         <div className="sect">毎週枠</div>
         {WEEKDAYS.map((label, wd) => {
@@ -355,6 +424,80 @@ export default function AdminPanel({
                   <span className="historyactor">{h.actor}</span>
                 </div>
                 {h.detail && <div className="historydetail">{h.detail}</div>}
+              </li>
+            ))}
+          </ul>
+        )}
+
+        <div className="sect">要望・報告（最新100件）</div>
+        {feedbackError ? (
+          <div className="err">{feedbackError}</div>
+        ) : feedback === null ? (
+          <div className="hint">読み込み中…</div>
+        ) : feedback.length === 0 ? (
+          <div className="hint">要望・報告はまだありません</div>
+        ) : (
+          <ul className="historylist">
+            {feedback.map((f) => (
+              <li key={f.id} className="historyitem">
+                <div className="historyhead">
+                  <span className="historytime">{f.createdAt}</span>
+                  <span className="historyaction">{f.type}</span>
+                  <span
+                    className={
+                      "fbstatus" + (f.status === "対応済み" ? " done" : "")
+                    }
+                  >
+                    {f.status}
+                  </span>
+                  {f.bandName && (
+                    <span className="historyactor">{f.bandName}</span>
+                  )}
+                </div>
+                <div className="fbbody">{f.body}</div>
+                {f.context && (
+                  <div className="historydetail">
+                    {contextSummary(f.context)}
+                  </div>
+                )}
+                <div className="delactions">
+                  <button
+                    className="smallbtn"
+                    disabled={busy}
+                    onClick={() => setFeedbackStatus(f)}
+                  >
+                    {f.status === "対応済み"
+                      ? "未対応に戻す"
+                      : "対応済みにする"}
+                  </button>
+                  {confirmDeleteFeedback === f.id ? (
+                    <>
+                      <span className="deltext">この報告を削除しますか？</span>
+                      <button
+                        className="dangerbtn"
+                        disabled={busy}
+                        onClick={() => deleteFeedbackItem(f)}
+                      >
+                        削除する
+                      </button>
+                      <button
+                        className="cancelbtn"
+                        disabled={busy}
+                        onClick={() => setConfirmDeleteFeedback("")}
+                      >
+                        やめる
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      className="dangerbtn outline"
+                      disabled={busy}
+                      onClick={() => setConfirmDeleteFeedback(f.id)}
+                    >
+                      削除
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
