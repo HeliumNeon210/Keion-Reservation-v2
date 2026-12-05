@@ -1,0 +1,115 @@
+import type { ApiData, Reservation, SlotData } from "../types";
+
+// GAS WebアプリのURL（テスト環境）。本番切り替え時はここを差し替える。
+export const GAS_URL =
+  "https://script.google.com/macros/s/AKfycbxzdvPmoO2j9tbTGtLJC2v6D2V6foIXZkePPQsT6VyP-jJhbQUaasPTsIRqPHd7QE1Y/exec";
+
+interface RawReservation {
+  id: string;
+  date: string;
+  startTime: string; // "16:00"
+  bandName: string;
+  memberCount: number;
+  groupId: string;
+}
+
+interface RawData {
+  ok: boolean;
+  error?: string;
+  reservations: RawReservation[];
+  weeklySlots: { weekday: number; startTime: string }[];
+  extraSlots: { date: string; startTime: string }[];
+  blockedSlots: { date: string; startTime: string }[];
+}
+
+// "16:00" → 16
+function hourOf(startTime: string): number {
+  return Number(String(startTime).split(":")[0]);
+}
+
+function toHourMap(list: { date: string; startTime: string }[]): Map<string, number[]> {
+  const map = new Map<string, number[]>();
+  for (const item of list) {
+    const hours = map.get(item.date) ?? [];
+    hours.push(hourOf(item.startTime));
+    map.set(item.date, hours);
+  }
+  return map;
+}
+
+// 全データを取得する（予約・毎週枠・臨時枠・ブロック）
+export async function fetchData(): Promise<ApiData> {
+  let res: Response;
+  try {
+    res = await fetch(GAS_URL);
+  } catch {
+    throw new Error("通信に失敗しました。接続を確認してください");
+  }
+  if (!res.ok) throw new Error(`データを取得できませんでした (HTTP ${res.status})`);
+  const json = (await res.json()) as RawData;
+  if (!json.ok) throw new Error(json.error || "データの取得に失敗しました");
+
+  const reservations: Reservation[] = (json.reservations ?? []).map((r) => ({
+    id: String(r.id),
+    date: r.date,
+    startHour: hourOf(r.startTime),
+    bandName: r.bandName,
+    memberCount: Number(r.memberCount) || 0,
+    groupId: r.groupId ? String(r.groupId) : "",
+  }));
+
+  const weekly = new Map<number, number[]>();
+  for (const s of json.weeklySlots ?? []) {
+    const hours = weekly.get(s.weekday) ?? [];
+    hours.push(hourOf(s.startTime));
+    weekly.set(s.weekday, hours);
+  }
+  const slotData: SlotData = {
+    weekly,
+    extra: toHourMap(json.extraSlots ?? []),
+    blocked: toHourMap(json.blockedSlots ?? []),
+  };
+  return { reservations, slotData };
+}
+
+// POST の共通処理。GAS の都合で Content-Type は text/plain にし、
+// プリフライトを避ける（GAS 側は本文を JSON として読む）。
+async function postAction<T>(body: Record<string, unknown>): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(GAS_URL, {
+      method: "POST",
+      headers: { "Content-Type": "text/plain" },
+      body: JSON.stringify(body),
+    });
+  } catch {
+    throw new Error("通信に失敗しました。接続を確認してください");
+  }
+  if (!res.ok) throw new Error(`送信に失敗しました (HTTP ${res.status})`);
+  const json = (await res.json()) as { ok: boolean; error?: string; result: T };
+  if (!json.ok) throw new Error(json.error || "処理に失敗しました");
+  return json.result;
+}
+
+// 複数枠の一括予約。未登録のバンド名なら、そのパスワードで登録になる。
+export function addReservations(params: {
+  bandName: string;
+  password: string;
+  date: string; // YYYY-MM-DD
+  startHours: number[];
+  memberCount: number;
+}): Promise<{ groupId: string; created: { id: string; startTime: string }[] }> {
+  return postAction({ action: "addReservations", ...params });
+}
+
+// 予約の削除。自分のバンド分は bandName + password、
+// 管理者は adminPasscode + adminName で消せる。
+export function deleteReservations(params: {
+  ids: string[];
+  bandName?: string;
+  password?: string;
+  adminPasscode?: string;
+  adminName?: string;
+}): Promise<{ deleted: string[] }> {
+  return postAction({ action: "deleteReservations", ...params });
+}
