@@ -563,6 +563,32 @@ textarea {
   margin-top: 10px;
 }
 
+/* 履歴の記録失敗アラート（管理パネル内だけに表示） */
+.alertbox {
+  background: #fdf8ee;
+  border: 1px solid #ecd9ae;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-top: 14px;
+}
+.alerttitle {
+  font-weight: bold;
+  font-size: 14px;
+  color: #8a6410;
+}
+.alertguide {
+  font-size: 13px;
+  color: #5f4b08;
+  margin-top: 6px;
+  line-height: 1.6;
+}
+.alertdetail {
+  font-size: 13px;
+  color: #62676e;
+  margin-top: 4px;
+  word-break: break-all;
+}
+
 /* 管理パネル・管理者セクションの部品 */
 .adminrow {
   display: flex;
@@ -699,6 +725,48 @@ table.bandtable th {
   word-break: break-all;
 }
 
+/* 履歴からの復元ボタン（再試行ボタンと同じ白＋ティール枠の流儀で小さく） */
+.restorebtn {
+  background: #fff;
+  color: #066e6e;
+  border: 1px solid #0ea5a5;
+  border-radius: 999px;
+  padding: 5px 16px;
+  font-size: 13px;
+  font-weight: bold;
+  cursor: pointer;
+  margin-top: 8px;
+}
+.restorebtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* 重大な操作のセクション（バンド管理・管理者パスコードの変更）。
+   通常のセクションと一目で区別できるよう、枠と薄い警告色で囲む。
+   警告色は臨時枠などと同じ amber 系にそろえ、ティール基調は壊さない */
+.critbox {
+  background: #fdf8ee;
+  border: 1px solid #ecd9ae;
+  border-radius: 16px;
+  padding: 2px 16px 16px;
+  margin-top: 24px;
+}
+.critbox .sect {
+  margin-top: 14px;
+  color: #9a6206;
+  font-weight: bold;
+}
+.critbadge {
+  display: inline-block;
+  background: #f5cf87;
+  color: #7c5a06;
+  font-size: 11px;
+  font-weight: bold;
+  border-radius: 999px;
+  padding: 2px 9px;
+  margin-left: 6px;
+  vertical-align: 2px;
 /* お知らせ欄（カレンダーの上） */
 .newsbox {
   border-bottom: 1px solid #eef3f3;

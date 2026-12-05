@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BandInfo, HistoryEntry, NewsItem, SlotData } from "../types";
+import type { BandInfo, HistoryAlert, HistoryEntry, NewsItem, SlotData } from "../types";
 import type { AdminSession } from "../services/admin";
 import { adminAction } from "../services/api";
 import RangeForm from "./RangeForm";
@@ -8,6 +8,9 @@ const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
 interface Props {
   slotData: SlotData;
+  // 履歴の記録に失敗したアラート（無ければ null）。一般ユーザーの画面には
+  // 出さず、このパネル内でのみ警告する。
+  historyAlert: HistoryAlert | null;
   admin: AdminSession;
   // 成功したら App 側で再取得する。失敗時は例外を投げる（文言は GAS のもの）。
   onAction: (op: string, params: Record<string, unknown>) => Promise<void>;
@@ -20,6 +23,55 @@ function hourStr(h: number): string {
   return `${String(h).padStart(2, "0")}:00`;
 }
 
+// 削除履歴の detail.removed の1件分（復元の入力）
+interface RemovedItem {
+  date: string;
+  startTime: string;
+  bandName: string;
+  memberCount?: number;
+  groupId?: string;
+}
+
+// 削除履歴の detail（JSON文字列）から、復元に使う removed 配列を取り出す。
+// 形式が想定と違うエントリでは null を返し、復元ボタンを出さない（安全側）。
+// 現在の削除履歴の removed は {date, startTime, bandName} のみだが、
+// memberCount / groupId が含まれていればそれも拾う。
+function parseRemoved(detail: string): RemovedItem[] | null {
+  if (!detail) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(detail);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== "object") return null;
+  const removed = (parsed as { removed?: unknown }).removed;
+  if (!Array.isArray(removed) || removed.length === 0) return null;
+  const items: RemovedItem[] = [];
+  for (const r of removed) {
+    if (!r || typeof r !== "object") return null;
+    const rec = r as Record<string, unknown>;
+    if (typeof rec.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(rec.date))
+      return null;
+    if (
+      typeof rec.startTime !== "string" ||
+      !/^\d{2}:\d{2}$/.test(rec.startTime)
+    )
+      return null;
+    if (typeof rec.bandName !== "string" || rec.bandName === "") return null;
+    const item: RemovedItem = {
+      date: rec.date,
+      startTime: rec.startTime,
+      bandName: rec.bandName,
+    };
+    if (typeof rec.memberCount === "number") item.memberCount = rec.memberCount;
+    if (typeof rec.groupId === "string" && rec.groupId !== "")
+      item.groupId = rec.groupId;
+    items.push(item);
+  }
+  return items;
+}
+
 // 管理者モード中に開くパネル。
 // 毎週枠の編集、バンドの一覧・パスワードリセット・削除、
 // 管理者パスコードの変更、操作履歴の確認をここで行う。
@@ -27,6 +79,7 @@ function hourStr(h: number): string {
 // （その日の臨時枠・ブロックは日モーダル内の管理者セクションで扱う）
 export default function AdminPanel({
   slotData,
+  historyAlert,
   admin,
   onAction,
   onPasscodeChanged,
@@ -35,6 +88,11 @@ export default function AdminPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  // アラートは props の historyAlert をそのまま表示する。
+  // 手動で消すボタンは無く、履歴への書き写し（フラッシュ）が成功して
+  // App 側の再取得で null に戻ったときにだけ表示が消える。
+  const alert = historyAlert;
 
   const [weekday, setWeekday] = useState(1);
   const [bandName, setBandName] = useState("");
@@ -47,6 +105,8 @@ export default function AdminPanel({
   const [historyError, setHistoryError] = useState("");
   const [nextPasscode, setNextPasscode] = useState("");
   const [confirmPasscode, setConfirmPasscode] = useState("");
+  // 復元の確認を表示している履歴エントリの index
+  const [confirmRestore, setConfirmRestore] = useState<number | null>(null);
 
   const [newsList, setNewsList] = useState<NewsItem[] | null>(null);
   const [newsError, setNewsError] = useState("");
@@ -152,6 +212,24 @@ export default function AdminPanel({
     void loadBands();
   };
 
+  // 削除した予約の復元。成功したら履歴を取り直す
+  // （データ本体の再取得は onAction 側で行われる）。
+  const restore = async (items: RemovedItem[]) => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await onAction("restoreReservations", { items });
+      setConfirmRestore(null);
+      setNotice("予約を復元しました");
+      void loadHistory();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "復元に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   // パスコード変更。成功したら保存済みセッションも新しいパスコードに
   // 更新しないと、以降の操作が古いパスコードで送られて失敗する。
   const changePasscode = async () => {
@@ -246,6 +324,24 @@ export default function AdminPanel({
         <h2>管理パネル</h2>
         <div className="msub">毎週枠・バンド・パスコード・お知らせ・履歴の管理</div>
 
+        {alert && (
+          <div className="alertbox">
+            <div className="alerttitle">
+              履歴に記録できなかった操作があります
+            </div>
+            <div className="alertguide">
+              操作自体はできていますが、記録の保存に失敗しています。この警告はここでは直せないので、そのままにしてサイト管理者に伝えてください
+            </div>
+            <div className="alertdetail">
+              最終失敗：{alert.at}（{alert.action} / {alert.actor}）
+              {alert.count > 1 && ` ・ これまでに${alert.count}回`}
+            </div>
+            {alert.error && (
+              <div className="alertdetail">エラー：{alert.error}</div>
+            )}
+          </div>
+        )}
+
         <div className="sect">毎週枠</div>
         {WEEKDAYS.map((label, wd) => {
           const hours = [...(slotData.weekly.get(wd) ?? [])].sort(
@@ -332,7 +428,10 @@ export default function AdminPanel({
           パスワードを忘れたバンドには、この一覧のパスワードを教えてください
         </div>
 
-        <div className="sect">バンド管理</div>
+        <div className="critbox">
+        <div className="sect">
+          バンド管理 <span className="critbadge">重要</span>
+        </div>
         <label className="f">バンド名</label>
         <input
           type="text"
@@ -398,8 +497,12 @@ export default function AdminPanel({
         <div className="hint">
           バンドを削除しても、そのバンドの予約は残ります（予約の削除はカレンダーから行ってください）
         </div>
+        </div>
 
-        <div className="sect">管理者パスコードの変更</div>
+        <div className="critbox">
+        <div className="sect">
+          管理者パスコードの変更 <span className="critbadge">重要</span>
+        </div>
         <label className="f">新しいパスコード</label>
         <input
           type="password"
@@ -421,6 +524,7 @@ export default function AdminPanel({
         </div>
         <div className="hint">
           変更すると、他の管理者にも新しいパスコードを伝える必要があります（代替わりなどに）
+        </div>
         </div>
 
         <div className="sect">お知らせ</div>
@@ -544,16 +648,56 @@ export default function AdminPanel({
           <div className="hint">履歴はまだありません</div>
         ) : (
           <ul className="historylist">
-            {history.map((h, i) => (
-              <li key={i} className="historyitem">
-                <div className="historyhead">
-                  <span className="historytime">{h.timestamp}</span>
-                  <span className="historyaction">{h.action}</span>
-                  <span className="historyactor">{h.actor}</span>
-                </div>
-                {h.detail && <div className="historydetail">{h.detail}</div>}
-              </li>
-            ))}
+            {history.map((h, i) => {
+              const removed =
+                h.action === "delete" ? parseRemoved(h.detail) : null;
+              const summary = removed
+                ? `${removed[0].date} ${removed[0].startTime} ${removed[0].bandName}` +
+                  (removed.length > 1 ? ` ほか${removed.length - 1}件` : "")
+                : "";
+              return (
+                <li key={i} className="historyitem">
+                  <div className="historyhead">
+                    <span className="historytime">{h.timestamp}</span>
+                    <span className="historyaction">{h.action}</span>
+                    <span className="historyactor">{h.actor}</span>
+                  </div>
+                  {h.detail && (
+                    <div className="historydetail">{h.detail}</div>
+                  )}
+                  {removed &&
+                    (confirmRestore === i ? (
+                      <div className="delactions">
+                        <span className="deltext">
+                          {summary} を復元しますか？
+                        </span>
+                        <button
+                          className="smallbtn"
+                          disabled={busy}
+                          onClick={() => void restore(removed)}
+                        >
+                          復元する
+                        </button>
+                        <button
+                          className="cancelbtn"
+                          disabled={busy}
+                          onClick={() => setConfirmRestore(null)}
+                        >
+                          やめる
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        className="restorebtn"
+                        disabled={busy}
+                        onClick={() => setConfirmRestore(i)}
+                      >
+                        復元
+                      </button>
+                    ))}
+                </li>
+              );
+            })}
           </ul>
         )}
 

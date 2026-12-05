@@ -305,6 +305,7 @@ export default function App() {
       {showAdminPanel && admin && data && (
         <AdminPanel
           slotData={data.slotData}
+          historyAlert={data.historyAlert}
           admin={admin}
           onAction={runAdmin}
           onPasscodeChanged={updatePasscode}

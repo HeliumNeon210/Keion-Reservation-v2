@@ -21,6 +21,17 @@ export interface SlotData {
   blocked: Map<string, number[]>; // 日付 (YYYY-MM-DD) → 開始時刻（時）の配列
 }
 
+// 履歴の記録に失敗したアラート（GAS の doGet の historyAlert）
+// 履歴シートに書けなかった事実を GAS 側のスクリプトプロパティに残したもの。
+// 表示は管理パネル内だけ（一般ユーザーの画面には出さない）。
+export interface HistoryAlert {
+  at: string; // 最終失敗の日時（日本時間の文字列）
+  action: string; // 記録しようとしていた操作
+  actor: string; // その操作の実行者
+  error: string; // エラーメッセージの概要
+  count: number; // 累計の失敗回数
+}
+
 // お知らせ（GAS の news タブの1件分）。doGet では期限切れでないものだけが
 // 新しい順で返る。管理パネルの一覧（listNews）は期限切れも含む全件。
 export interface NewsItem {
@@ -37,6 +48,7 @@ export interface NewsItem {
 export interface ApiData {
   reservations: Reservation[];
   slotData: SlotData;
+  historyAlert: HistoryAlert | null; // 無ければ null
   news: NewsItem[];
 }
 
