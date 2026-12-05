@@ -96,7 +96,6 @@ export default function App() {
           start={start}
           today={today}
           weeks={weeks}
-          layout={isMobile ? "list" : "grid"}
           reservations={reservations}
           onSelectDay={setSelected}
         />
