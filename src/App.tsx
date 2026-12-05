@@ -31,7 +31,7 @@ export default function App() {
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
-  const weeks = isMobile ? 2 : 4;
+  const weeks = isMobile ? 1 : 4;
 
   const end = new Date(start);
   end.setDate(start.getDate() + weeks * 7 - 1);
@@ -96,6 +96,7 @@ export default function App() {
           start={start}
           today={today}
           weeks={weeks}
+          layout={isMobile ? "list" : "grid"}
           reservations={reservations}
           onSelectDay={setSelected}
         />

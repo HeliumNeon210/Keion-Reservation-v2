@@ -347,3 +347,46 @@ select {
     min-width: 0;
   }
 }
+
+/* スマホ用 縦リスト表示 */
+.daylist {
+  border-top: 1px solid #f0f0f0;
+}
+.dayrow {
+  padding: 10px 6px 12px;
+  border-bottom: 1px solid #f0f0f0;
+  cursor: pointer;
+  background: #fff;
+}
+.dayrow.freeday {
+  background: #eafafa;
+}
+.dayrow.noslot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 7px 6px;
+  opacity: 0.55;
+}
+.dayhead {
+  font-size: 15px;
+  font-weight: bold;
+  color: #1d2129;
+  margin-bottom: 4px;
+}
+.todaybadge {
+  display: inline-block;
+  background: #0ea5a5;
+  color: #fff;
+  font-size: 11px;
+  border-radius: 999px;
+  padding: 2px 9px;
+  margin-left: 8px;
+  vertical-align: 2px;
+}
+.ev.big {
+  font-size: 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  margin-top: 7px;
+}
