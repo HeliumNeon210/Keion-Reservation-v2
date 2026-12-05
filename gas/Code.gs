@@ -15,6 +15,10 @@
  *   SPREADSHEET_ID を入れれば、紐付きでないシートにも向けられる。
  * - リクエストは data / reservation などの包み方の揺れを吸収して読む。
  * - ID はすべて Utilities.getUuid() で作る（時刻ベースのIDは使わない）。
+ * - ユーザー入力の文字列は sanitizeCell_ を通してからシートに書き、
+ *   先頭の = + - @ による数式インジェクションを防ぐ。
+ * - パスワード照合は CacheService で失敗回数を数え、連続失敗が続くと
+ *   一時ロックして総当たりを防ぐ（assertNotAuthLocked_ など）。
  *
  * シート構成:
  *   reservations    id, date, startTime, bandName, memberCount, groupId
@@ -244,9 +248,7 @@ function deleteReservations_(req) {
       var bandName = String(req.bandName || "").trim();
       var band = findBand_(bandName);
       if (!band) throw new Error("バンドが登録されていません");
-      if (String(band.password) !== String(req.password || "")) {
-        throw new Error("パスワードが違います");
-      }
+      verifyBandPassword_(band, String(req.password || ""));
       var others = targets.filter(function (r) { return String(r.bandName) !== bandName; });
       if (others.length) throw new Error("他のバンドの予約は消せません");
       actor = bandName;
@@ -289,7 +291,7 @@ function findBand_(bandName) {
 function verifyOrRegisterBand_(bandName, password, memberCount) {
   var band = findBand_(bandName);
   if (band) {
-    if (String(band.password) !== password) throw new Error("パスワードが違います");
+    verifyBandPassword_(band, password);
     return band;
   }
   appendRow_("bands", [bandName, password, memberCount || "", new Date()]);
@@ -303,12 +305,81 @@ function verifyOrRegisterBand_(bandName, password, memberCount) {
   return { bandName: bandName, password: password, memberCount: memberCount || "" };
 }
 
+// バンドのパスワード照合（総当たり対策つき）。
+// ロック中は正しくても受け付けず、間違えれば失敗として記録し、
+// 合っていれば失敗カウントをリセットする。
+function verifyBandPassword_(band, password) {
+  var key = authFailKey_("band", String(band.bandName));
+  assertNotAuthLocked_(key);
+  if (String(band.password) !== String(password)) {
+    noteAuthFailure_(key); // 上限到達時はここでロックのエラーを投げる
+    throw new Error("パスワードが違います");
+  }
+  clearAuthFailures_(key);
+}
+
+/* ================= 認証の総当たり対策 ================= */
+
+// パスワード・パスコードの照合に連続で失敗した対象を一時的に止める。
+// CacheService（スクリプトキャッシュ）に失敗回数とロックを持ち、
+// AUTH_MAX_FAILS 回連続で失敗すると AUTH_LOCK_SECONDS 秒のあいだ
+// 正しいパスワードでも受け付けない。成功するとカウントはリセットされる。
+// キャッシュが期限切れで消えればカウントも消える、という割り切り。
+var AUTH_MAX_FAILS = 10;
+var AUTH_LOCK_SECONDS = 600; // 10分
+
+// 対象を区別するキャッシュキー。対象名はそのままキーに使わず
+// エンコードして、キーの長さ上限や特殊文字の影響を受けないようにする。
+function authFailKey_(scope, subject) {
+  return "authfail:" + scope + ":" + Utilities.base64EncodeWebSafe(String(subject || ""));
+}
+
+function authLockKey_(key) {
+  return key + ":lock";
+}
+
+// ロック中ならエラーを投げる。照合の前に必ず呼ぶ。
+function assertNotAuthLocked_(key) {
+  var cache = CacheService.getScriptCache();
+  if (cache.get(authLockKey_(key))) {
+    throw new Error("試行が多すぎます。しばらく（約10分）待ってからもう一度お試しください");
+  }
+}
+
+// 失敗を1回分記録する。カウントの保持期間はロックと同じ長さで、
+// 失敗のたびに張り直す（間隔を空けると自然にリセットされる）。
+// 上限に達したらロックをかけ、この呼び出し自体をロックのエラーで投げ直す
+// （上限到達の失敗は「パスワードが違います」ではなくロックとして伝える）。
+function noteAuthFailure_(key) {
+  var cache = CacheService.getScriptCache();
+  var count = Number(cache.get(key) || 0) + 1;
+  if (count >= AUTH_MAX_FAILS) {
+    cache.put(authLockKey_(key), "1", AUTH_LOCK_SECONDS);
+    cache.remove(key);
+    throw new Error("試行が多すぎます。しばらく（約10分）待ってからもう一度お試しください");
+  }
+  cache.put(key, String(count), AUTH_LOCK_SECONDS);
+}
+
+// 成功したらカウント（と、念のためロック）を消す。
+function clearAuthFailures_(key) {
+  var cache = CacheService.getScriptCache();
+  cache.remove(key);
+  cache.remove(authLockKey_(key));
+}
+
 /* ================= 管理者 ================= */
 
 function checkAdmin_(passcode) {
   var expected = PropertiesService.getScriptProperties().getProperty("ADMIN_PASSCODE");
   if (!expected) throw new Error("管理者パスコードが未設定です（スクリプトプロパティ ADMIN_PASSCODE）");
-  if (String(passcode) !== expected) throw new Error("管理者パスコードが違います");
+  var key = authFailKey_("admin", "");
+  assertNotAuthLocked_(key);
+  if (String(passcode) !== expected) {
+    noteAuthFailure_(key); // 上限到達時はここでロックのエラーを投げる
+    throw new Error("管理者パスコードが違います");
+  }
+  clearAuthFailures_(key);
 }
 
 // 管理者操作。req.op で分岐する。範囲入力は1時間単位に割って保存する。
@@ -350,7 +421,7 @@ function admin_(req) {
       var rows = readRowsWithRowNum_("bands");
       var target = rows.filter(function (r) { return String(r.bandName) === String(req.bandName); })[0];
       if (!target) throw new Error("バンドが見つかりません");
-      sheet_("bands").getRange(target._row, 2).setValue(String(req.newPassword || ""));
+      sheet_("bands").getRange(target._row, 2).setValue(sanitizeCell_(String(req.newPassword || "")));
       break;
     }
     case "deleteBand": {
@@ -514,7 +585,22 @@ function readRowsWithRowNum_(name) {
 }
 
 function appendRow_(name, values) {
-  sheet_(name).appendRow(values);
+  sheet_(name).appendRow(values.map(sanitizeCell_));
+}
+
+// シートへ書く文字列の無害化（数式インジェクション対策）。
+// 先頭が = + - @ の文字列は、シートが数式として解釈してしまうため、
+// 先頭に ' を付けて「文字列」として書く。' 自体で始まる文字列も同様
+// （そのままだと ' がテキスト指定の印として消費され、値が変わってしまう）。
+// 付けた ' はシート側で印として消費され、セルに残る値・表示値は元の文字列と
+// 一致するので、読み取り側（getDisplayValues）の比較には影響しない。
+function sanitizeCell_(v) {
+  if (typeof v !== "string" || v === "") return v;
+  var c = v.charAt(0);
+  if (c === "=" || c === "+" || c === "-" || c === "@" || c === "'") {
+    return "'" + v;
+  }
+  return v;
 }
 
 function logHistory_(action, actor, detail) {
