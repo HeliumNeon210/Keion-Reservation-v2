@@ -321,6 +321,8 @@ function checkAdmin_(passcode) {
 //     changePasscode {newPasscode} … スクリプトプロパティを書き換える
 //     listBands … 全バンド（パスワード含む）を返す。管理者がサイト上で完結させるため
 //     getHistory … 履歴の最新100件を新しい順で返す
+//     restoreReservations {items: [{date, startTime, bandName, memberCount, groupId}]}
+//       … 削除した予約の復元。items は削除履歴の detail.removed から組み立てる
 function admin_(req) {
   checkAdmin_(req.adminPasscode);
   var actor = "管理者:" + String(req.adminName || "");
@@ -395,6 +397,9 @@ function admin_(req) {
         });
       break;
     }
+    case "restoreReservations":
+      result.restoredIds = restoreReservations_(req);
+      break;
     default:
       throw new Error("不明な op です: " + op);
   }
@@ -406,6 +411,87 @@ function admin_(req) {
   });
   logHistory_("admin:" + op, actor, detail);
   return result;
+}
+
+// 削除した予約の復元。items は削除履歴の detail.removed から組み立てたもの。
+// 全枠が「存在して空いている」ことを先に確認し、1つでも埋まっていれば
+// 全体を中止する（部分的に復元されて状態がちぐはぐになるのを防ぐ）。
+// 履歴への記録は admin_ 側の共通処理（admin:restoreReservations）が行う。
+// バンドが既に削除されていても、予約行はバンド名の文字列を持つだけなので
+// 復元自体は許可する（bands に無いことをエラーにはしない）。
+function restoreReservations_(req) {
+  var items = req.items || [];
+  if (!items.length) throw new Error("復元する予約が選ばれていません");
+  var normalized = items.map(function (it) {
+    var date = normalizeDateString(it && it.date);
+    var startTime = normalizeTimeString(it && it.startTime);
+    var bandName = String((it && it.bandName) || "").trim();
+    if (!date) throw new Error("復元する予約の日付が不正です");
+    if (!startTime || hourStr_(hourOf_(startTime)) !== startTime) {
+      throw new Error("復元する予約の時刻が不正です: " + startTime);
+    }
+    if (!bandName) throw new Error("復元する予約のバンド名が空です");
+    return {
+      date: date,
+      startTime: startTime,
+      bandName: bandName,
+      memberCount: checkMemberCount_(it.memberCount),
+      groupId: String(it.groupId || ""),
+    };
+  });
+  // 同じ枠が重なっていたら弾く
+  var seen = {};
+  normalized.forEach(function (it) {
+    var key = it.date + " " + it.startTime;
+    if (seen[key]) {
+      throw new Error("復元する枠が重複しています: " + it.date + " " + it.startTime);
+    }
+    seen[key] = true;
+  });
+
+  var lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    // 日付ごとに枠を合成して、全部空いているか先に確認する
+    var byDate = {};
+    normalized.forEach(function (it) {
+      if (!byDate[it.date]) byDate[it.date] = computeSlots_(it.date);
+    });
+    var notOpen = [];
+    var taken = [];
+    normalized.forEach(function (it) {
+      var slot = byDate[it.date].filter(function (s) {
+        return s.startTime === it.startTime;
+      })[0];
+      if (!slot) notOpen.push(it.date + " " + it.startTime);
+      else if (slot.reservation) taken.push(it.date + " " + it.startTime);
+    });
+    if (notOpen.length) {
+      throw new Error("その時間は予約可能枠ではありません: " + notOpen.join(", "));
+    }
+    if (taken.length) {
+      throw new Error(
+        "すでに予約が入っているため復元できません: " + taken.join(", ")
+      );
+    }
+
+    // groupId が無い分は、今回の復元分を1つのまとめ予約として束ねる
+    var fallbackGroupId = Utilities.getUuid();
+    return normalized.map(function (it) {
+      var id = Utilities.getUuid();
+      appendRow_("reservations", [
+        id,
+        it.date,
+        it.startTime,
+        it.bandName,
+        it.memberCount,
+        it.groupId || fallbackGroupId,
+      ]);
+      return id;
+    });
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // startHour〜endHour の範囲を1時間ずつに割って、重複しない分だけ追加する
