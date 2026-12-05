@@ -28,6 +28,7 @@ body {
 }
 .monthbar .m {
   font-size: 21px;
+  white-space: nowrap;
   font-weight: bold;
   cursor: pointer;
   color: #1d2129;
@@ -333,6 +334,9 @@ select {
   margin-top: 8px;
 }
 @media (max-width: 560px) {
+  .monthbar .m {
+    font-size: 17px;
+  }
   table.cal td {
     height: 108px;
     padding: 5px;

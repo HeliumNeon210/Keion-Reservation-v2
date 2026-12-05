@@ -12,7 +12,7 @@ function startOfWeek(d: Date): Date {
 }
 
 function fmt(d: Date): string {
-  return `${d.getMonth() + 1}月${d.getDate()}日`;
+  return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
 export default function App() {
