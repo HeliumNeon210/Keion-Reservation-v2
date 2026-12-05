@@ -448,7 +448,9 @@ function readRows_(name) {
 // （シート側で Date 型に化けていても、以降の比較は文字列同士で一致する）。
 function readRowsWithRowNum_(name) {
   var sh = sheet_(name);
-  var values = sh.getDataRange().getValues();
+  // 表示値で読む。getValues() だと時刻が Date 型で返り、タイムゾーン変換で
+  // 9時間ずれることがある。表示値ならシートに見えている文字列そのまま。
+  var values = sh.getDataRange().getDisplayValues();
   if (values.length < 2) return [];
   var head = values[0];
   var rows = [];
