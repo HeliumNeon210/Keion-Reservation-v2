@@ -27,7 +27,7 @@
  *   事実は console.error で実行ログに残す（履歴シートには書けないため）。
  *   あわせてスクリプトプロパティ HISTORY_ALERT にアラートを残し、
  *   doGet の historyAlert として返して管理パネルに警告を出す。
- *   管理者が確認したら、管理者 op の clearHistoryAlert で消す。
+ *   手動で消す手段は無く、警告は書き写しが成功したときにだけ消える。
  *   また、doGet / doPost のたびにアラートの履歴への書き写しを試みる
  *   （flushHistoryAlert_）。シートが回復していれば、誰かのアクセスの
  *   ついでに「記録漏れがあった」というエントリ（historyMissed）と
@@ -433,7 +433,6 @@ function checkAdmin_(passcode, context) {
 //     changePasscode {newPasscode} … スクリプトプロパティを書き換える
 //     listBands … 全バンド（パスワード含む）を返す。管理者がサイト上で完結させるため
 //     getHistory … 履歴の最新100件を新しい順で返す
-//     clearHistoryAlert … 履歴の記録失敗アラートを確認済みにして消す
 function admin_(req) {
   checkAdmin_(req.adminPasscode, "admin:" + String(req.op || ""));
   var actor = "管理者:" + String(req.adminName || "");
@@ -508,9 +507,6 @@ function admin_(req) {
         });
       break;
     }
-    case "clearHistoryAlert":
-      clearHistoryAlert_();
-      break;
     default:
       throw new Error("不明な op です: " + op);
   }
@@ -682,7 +678,8 @@ function logHistory_(action, actor, detail) {
 // 履歴の書き込みがリトライ上限まで失敗した事実を残す置き場所。
 // 履歴シート自体には書けないので、スクリプトプロパティに分けて持つ。
 // doGet の応答（historyAlert）に載せて管理パネルに警告を出し、
-// 管理者が確認したら管理者 op の clearHistoryAlert で消す。
+// 手動で消す手段は無く、書き写し（flushHistoryAlert_）が成功した
+// ときにだけ消える。
 var HISTORY_ALERT_KEY = "HISTORY_ALERT";
 
 // アラートを保存する。既存のアラートがあれば count を積み増し、
@@ -730,7 +727,7 @@ function readHistoryAlert_() {
   }
 }
 
-// アラートを消す（管理者 op: clearHistoryAlert から呼ぶ）。
+// アラートを消す（flushHistoryAlert_ が書き写し成功時に呼ぶ）。
 function clearHistoryAlert_() {
   PropertiesService.getScriptProperties().deleteProperty(HISTORY_ALERT_KEY);
 }
