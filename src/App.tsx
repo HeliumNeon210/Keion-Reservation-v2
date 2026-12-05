@@ -3,7 +3,8 @@ import Calendar from "./components/Calendar";
 import DayModal from "./components/DayModal";
 import AdminLogin from "./components/AdminLogin";
 import AdminPanel from "./components/AdminPanel";
-import type { ApiData } from "./types";
+import FeedbackModal from "./components/FeedbackModal";
+import type { ApiData, FeedbackContext } from "./types";
 import {
   addReservations,
   adminAction,
@@ -47,6 +48,15 @@ export default function App() {
   );
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
+  // 要望・報告フォーム。エラー報告から開くときは文脈を持たせる。
+  const [showFeedback, setShowFeedback] = useState(false);
+  const [feedbackContext, setFeedbackContext] =
+    useState<FeedbackContext | null>(null);
+
+  const openFeedback = (context: FeedbackContext | null) => {
+    setFeedbackContext(context);
+    setShowFeedback(true);
+  };
   const dateInputRef = useRef<HTMLInputElement>(null);
   const [isMobile, setIsMobile] = useState(
     () => window.matchMedia("(max-width: 560px)").matches
@@ -223,6 +233,19 @@ export default function App() {
             >
               再試行
             </button>
+            <button
+              className="retrybtn"
+              onClick={() =>
+                openFeedback({
+                  operation: "データの読み込み",
+                  message: loadError,
+                  at: new Date().toLocaleString("ja-JP"),
+                  userAgent: navigator.userAgent,
+                })
+              }
+            >
+              管理者に報告する
+            </button>
           </div>
         ) : (
           <div className="loadbox">読み込み中…</div>
@@ -236,6 +259,12 @@ export default function App() {
               管理者モード中：{admin.name}
             </span>
             <button
+              className="cancelbtn"
+              onClick={() => openFeedback(null)}
+            >
+              要望・不具合報告
+            </button>
+            <button
               className="smallbtn"
               onClick={() => setShowAdminPanel(true)}
               disabled={!data}
@@ -247,12 +276,20 @@ export default function App() {
             </button>
           </div>
         ) : (
-          <button
-            className="adminlink"
-            onClick={() => setShowAdminLogin(true)}
-          >
-            管理
-          </button>
+          <>
+            <button
+              className="adminlink"
+              onClick={() => openFeedback(null)}
+            >
+              要望・不具合報告
+            </button>
+            <button
+              className="adminlink"
+              onClick={() => setShowAdminLogin(true)}
+            >
+              管理
+            </button>
+          </>
         )}
       </div>
 
@@ -270,6 +307,16 @@ export default function App() {
           onDelete={remove}
           onDeleteAdmin={removeAdmin}
           onAdminAction={runAdmin}
+          onReportError={(ctx) => openFeedback(ctx)}
+        />
+      )}
+
+      {showFeedback && (
+        <FeedbackModal
+          initialType={feedbackContext ? "不具合・エラー" : null}
+          context={feedbackContext}
+          savedBandName={savedBand?.bandName ?? ""}
+          onClose={() => setShowFeedback(false)}
         />
       )}
 
