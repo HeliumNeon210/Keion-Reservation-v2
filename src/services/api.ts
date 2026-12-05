@@ -113,3 +113,27 @@ export function deleteReservations(params: {
 }): Promise<{ deleted: string[] }> {
   return postAction({ action: "deleteReservations", ...params });
 }
+
+// 管理者操作。op は GAS 側 admin_ の分岐名で、Code.gs の定義に合わせる:
+//   addWeeklyRange    { weekday, startHour, endHour }
+//   removeWeekly      { weekday, startTime }
+//   addExtraRange     { date, startHour, endHour }
+//   removeExtra       { date, startTime }
+//   addBlockedRange   { date, startHour, endHour }
+//   removeBlocked     { date, startTime }
+//   resetBandPassword { bandName, newPassword }
+//   deleteBand        { bandName }
+// 範囲指定は GAS 側で1時間単位の枠に分割される。
+export function adminAction(
+  op: string,
+  params: Record<string, unknown>,
+  admin: { adminPasscode: string; adminName: string }
+): Promise<{ op: string }> {
+  return postAction({
+    action: "admin",
+    op,
+    adminPasscode: admin.adminPasscode,
+    adminName: admin.adminName,
+    ...params,
+  });
+}
