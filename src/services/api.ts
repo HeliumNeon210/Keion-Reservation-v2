@@ -123,13 +123,16 @@ export function deleteReservations(params: {
 //   removeBlocked     { date, startTime }
 //   resetBandPassword { bandName, newPassword }
 //   deleteBand        { bandName }
+//   changePasscode    { newPasscode }
+//   listBands         → { op, bands: BandInfo[] }
+//   getHistory        → { op, history: HistoryEntry[] }
 // 範囲指定は GAS 側で1時間単位の枠に分割される。
-export function adminAction(
+export function adminAction<T = { op: string }>(
   op: string,
   params: Record<string, unknown>,
   admin: { adminPasscode: string; adminName: string }
-): Promise<{ op: string }> {
-  return postAction({
+): Promise<T> {
+  return postAction<T>({
     action: "admin",
     op,
     adminPasscode: admin.adminPasscode,

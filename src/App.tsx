@@ -131,6 +131,15 @@ export default function App() {
     setShowAdminPanel(false);
   };
 
+  // パスコード変更が成功したら、保持しているセッションも新しい
+  // パスコードに差し替える（以降の操作が古いパスコードで失敗しないように）
+  const updatePasscode = (newPasscode: string) => {
+    if (!admin) return;
+    const session: AdminSession = { ...admin, passcode: newPasscode };
+    saveAdminSession(session);
+    setAdmin(session);
+  };
+
   // 管理者操作: API に送り、最新データを読み直す（画面は閉じない）
   const runAdmin = async (op: string, params: Record<string, unknown>) => {
     if (!admin) throw new Error("管理者モードではありません");
@@ -231,7 +240,7 @@ export default function App() {
               onClick={() => setShowAdminPanel(true)}
               disabled={!data}
             >
-              毎週枠・バンド管理
+              管理パネル
             </button>
             <button className="cancelbtn" onClick={exitAdmin}>
               終了
@@ -274,7 +283,9 @@ export default function App() {
       {showAdminPanel && admin && data && (
         <AdminPanel
           slotData={data.slotData}
+          admin={admin}
           onAction={runAdmin}
+          onPasscodeChanged={updatePasscode}
           onClose={() => setShowAdminPanel(false)}
         />
       )}

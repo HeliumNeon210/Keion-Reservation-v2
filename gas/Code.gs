@@ -78,8 +78,9 @@ function setup() {
   }
 }
 
-// 管理者パスコードは、プロジェクトの設定 > スクリプトプロパティに
+// 管理者パスコードの初期登録は、プロジェクトの設定 > スクリプトプロパティに
 // ADMIN_PASSCODE として登録しておく（コードやシートには書かない）。
+// 登録後の変更はサイトの管理パネルからできる（admin op: changePasscode）。
 
 /* ================= HTTP 入口 ================= */
 
@@ -317,10 +318,14 @@ function checkAdmin_(passcode) {
 //     addBlockedRange {date, startHour, endHour} / removeBlocked {date, startTime}
 //     resetBandPassword {bandName, newPassword}
 //     deleteBand {bandName}
+//     changePasscode {newPasscode} … スクリプトプロパティを書き換える
+//     listBands … 全バンド（パスワード含む）を返す。管理者がサイト上で完結させるため
+//     getHistory … 履歴の最新100件を新しい順で返す
 function admin_(req) {
   checkAdmin_(req.adminPasscode);
   var actor = "管理者:" + String(req.adminName || "");
   var op = req.op;
+  var result = { op: op };
 
   switch (op) {
     case "addWeeklyRange":
@@ -355,11 +360,52 @@ function admin_(req) {
       sheet_("bands").deleteRow(target2._row);
       break;
     }
+    case "changePasscode": {
+      // 認証は冒頭の checkAdmin_ で済んでいる。新しいパスコードを
+      // スクリプトプロパティに保存すれば、エディタを開かずに変更できる。
+      var newPasscode = String(req.newPasscode || "");
+      if (!newPasscode) throw new Error("新しいパスコードが空です");
+      PropertiesService.getScriptProperties().setProperty("ADMIN_PASSCODE", newPasscode);
+      break;
+    }
+    case "listBands":
+      // パスワードも返す。忘れたバンドに管理者が教えるためで、
+      // パスワードの平文保存という仕様決定とセットの挙動。
+      result.bands = readRows_("bands").map(function (r) {
+        return {
+          bandName: String(r.bandName),
+          password: String(r.password),
+          memberCount: r.memberCount === "" ? "" : Number(r.memberCount),
+          createdAt: String(r.createdAt || ""),
+        };
+      });
+      break;
+    case "getHistory": {
+      var hrows = readRows_("history");
+      result.history = hrows
+        .slice(-100)
+        .reverse()
+        .map(function (r) {
+          return {
+            timestamp: String(r.timestamp || ""),
+            action: String(r.action || ""),
+            actor: String(r.actor || ""),
+            detail: String(r.detail || ""),
+          };
+        });
+      break;
+    }
     default:
       throw new Error("不明な op です: " + op);
   }
-  logHistory_("admin:" + op, actor, req);
-  return { op: op };
+  // 履歴にパスコード類（現在のもの・新しいもの・バンドの新しいパスワード）は残さない
+  var detail = {};
+  Object.keys(req).forEach(function (k) {
+    if (k === "adminPasscode" || k === "newPasscode" || k === "newPassword") return;
+    detail[k] = req[k];
+  });
+  logHistory_("admin:" + op, actor, detail);
+  return result;
 }
 
 // startHour〜endHour の範囲を1時間ずつに割って、重複しない分だけ追加する
