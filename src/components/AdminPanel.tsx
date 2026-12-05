@@ -40,12 +40,10 @@ export default function AdminPanel({
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
 
-  // アラートは App 側の再取得でも更新されるので、手元の表示と同期させる。
-  // 「確認して消す」が成功したら、その場で表示も消す。
-  const [alert, setAlert] = useState<HistoryAlert | null>(historyAlert);
-  useEffect(() => {
-    setAlert(historyAlert);
-  }, [historyAlert]);
+  // アラートは props の historyAlert をそのまま表示する。
+  // 手動で消すボタンは無く、履歴への書き写し（フラッシュ）が成功して
+  // App 側の再取得で null に戻ったときにだけ表示が消える。
+  const alert = historyAlert;
 
   const [weekday, setWeekday] = useState(1);
   const [bandName, setBandName] = useState("");
@@ -108,23 +106,6 @@ export default function AdminPanel({
       setNotice("反映しました");
     } catch (e) {
       setError(e instanceof Error ? e.message : "操作に失敗しました");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  // 履歴アラートの確認・消去。成功したら表示も消える
-  // （onAction 経由で App 側も再取得され、historyAlert は null に戻る）。
-  const clearAlert = async () => {
-    setBusy(true);
-    setError("");
-    setNotice("");
-    try {
-      await onAction("clearHistoryAlert", {});
-      setAlert(null);
-      setNotice("アラートを確認しました");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "アラートの消去に失敗しました");
     } finally {
       setBusy(false);
     }
@@ -194,6 +175,9 @@ export default function AdminPanel({
             <div className="alerttitle">
               履歴に記録できなかった操作があります
             </div>
+            <div className="alertguide">
+              操作自体はできていますが、記録の保存に失敗しています。この警告はここでは直せないので、そのままにしてサイト管理者に伝えてください
+            </div>
             <div className="alertdetail">
               最終失敗：{alert.at}（{alert.action} / {alert.actor}）
               {alert.count > 1 && ` ・ これまでに${alert.count}回`}
@@ -201,15 +185,6 @@ export default function AdminPanel({
             {alert.error && (
               <div className="alertdetail">エラー：{alert.error}</div>
             )}
-            <div className="delactions">
-              <button
-                className="smallbtn"
-                disabled={busy}
-                onClick={clearAlert}
-              >
-                確認して消す
-              </button>
-            </div>
           </div>
         )}
 
