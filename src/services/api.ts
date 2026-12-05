@@ -1,4 +1,4 @@
-import type { ApiData, Reservation, SlotData } from "../types";
+import type { ApiData, HistoryAlert, NewsItem, Reservation, SlotData } from "../types";
 
 // GAS WebアプリのURL（テスト環境）。本番切り替え時はここを差し替える。
 export const GAS_URL =
@@ -20,6 +20,8 @@ interface RawData {
   weeklySlots: { weekday: number; startTime: string }[];
   extraSlots: { date: string; startTime: string }[];
   blockedSlots: { date: string; startTime: string }[];
+  historyAlert?: HistoryAlert | null;
+  news?: NewsItem[];
 }
 
 // "16:00" → 16
@@ -69,7 +71,16 @@ export async function fetchData(): Promise<ApiData> {
     extra: toHourMap(json.extraSlots ?? []),
     blocked: toHourMap(json.blockedSlots ?? []),
   };
-  return { reservations, slotData };
+  const news: NewsItem[] = (json.news ?? []).map((n) => ({
+    id: String(n.id),
+    createdAt: String(n.createdAt ?? ""),
+    text: String(n.text ?? ""),
+    author: String(n.author ?? ""),
+    official: n.official === true,
+    important: n.important === true,
+    expiresAt: String(n.expiresAt ?? ""),
+  }));
+  return { reservations, slotData, historyAlert: json.historyAlert ?? null, news };
 }
 
 // POST の共通処理。GAS の都合で Content-Type は text/plain にし、
@@ -114,6 +125,17 @@ export function deleteReservations(params: {
   return postAction({ action: "deleteReservations", ...params });
 }
 
+// 要望・不具合報告の投稿。認証なしで誰でも送れる（GAS 側で種別と
+// 内容を検証する）。context はエラー報告の文脈を JSON 文字列化したもの。
+export function submitFeedback(params: {
+  type: string;
+  body: string;
+  bandName?: string;
+  context?: string;
+}): Promise<{ id: string }> {
+  return postAction({ action: "submitFeedback", ...params });
+}
+
 // 管理者操作。op は GAS 側 admin_ の分岐名で、Code.gs の定義に合わせる:
 //   addWeeklyRange    { weekday, startHour, endHour }
 //   removeWeekly      { weekday, startTime }
@@ -126,6 +148,15 @@ export function deleteReservations(params: {
 //   changePasscode    { newPasscode }
 //   listBands         → { op, bands: BandInfo[] }
 //   getHistory        → { op, history: HistoryEntry[] }
+//   clearHistoryAlert 履歴の記録失敗アラートを消す
+//   restoreReservations { items: [{date, startTime, bandName, memberCount?, groupId?}] }
+//                     → { op, restoredIds: string[] }
+//   addNews           { text, official, important, expiresAt, siteAdminPasscode }
+//   deleteNews        { id, siteAdminPasscode }
+//   listNews          → { op, news: NewsItem[] }
+//   listFeedback      → { op, feedback: FeedbackEntry[] }
+//   setFeedbackStatus { id, status }
+//   deleteFeedback    { id }
 // 範囲指定は GAS 側で1時間単位の枠に分割される。
 export function adminAction<T = { op: string }>(
   op: string,
