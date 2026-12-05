@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { Reservation, SlotData } from "../types";
+import type { FeedbackContext, Reservation, SlotData } from "../types";
 import { slotsForDate, toKey } from "../services/slots";
 import type { SavedBand } from "../services/credentials";
 import type { AdminSession } from "../services/admin";
@@ -30,6 +30,8 @@ interface Props {
   onDeleteAdmin: (ids: string[]) => Promise<void>;
   // 管理者操作（臨時枠・ブロック）。成功してもモーダルは閉じない。
   onAdminAction: (op: string, params: Record<string, unknown>) => Promise<void>;
+  // エラー表示の「管理者に報告する」。文脈つきで報告フォームを開く。
+  onReportError: (context: FeedbackContext) => void;
 }
 
 export default function DayModal({
@@ -43,6 +45,7 @@ export default function DayModal({
   onDelete,
   onDeleteAdmin,
   onAdminAction,
+  onReportError,
 }: Props) {
   const slots = slotsForDate(date, reservations, slotData);
   const [selected, setSelected] = useState<number[]>([]);
@@ -51,6 +54,20 @@ export default function DayModal({
   const [memberCount, setMemberCount] = useState(savedBand?.memberCount ?? 5);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // 直近の操作エラーの文脈（報告用）。パスワードは絶対に入れない。
+  const [errorContext, setErrorContext] = useState<FeedbackContext | null>(null);
+
+  const makeContext = (
+    operation: string,
+    message: string,
+    params: string
+  ): FeedbackContext => ({
+    operation,
+    message,
+    params,
+    at: new Date().toLocaleString("ja-JP"),
+    userAgent: navigator.userAgent,
+  });
 
   // 削除パネルを開いている予約
   const [deleting, setDeleting] = useState<Reservation | null>(null);
@@ -65,10 +82,21 @@ export default function DayModal({
     if (selected.length === 0 || bandName.trim() === "" || password === "") return;
     setBusy(true);
     setError("");
+    setErrorContext(null);
     try {
       await onBook(selected, bandName.trim(), password, memberCount);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "予約に失敗しました");
+      const msg = e instanceof Error ? e.message : "予約に失敗しました";
+      setError(msg);
+      setErrorContext(
+        makeContext(
+          "予約",
+          msg,
+          `日付: ${toKey(date)}、時間: ${selected
+            .map((h) => `${h}:00`)
+            .join(", ")}、バンド名: ${bandName.trim()}、人数: ${memberCount}`
+        )
+      );
       setBusy(false);
     }
   };
@@ -91,20 +119,38 @@ export default function DayModal({
       }
       setBusy(true);
       setError("");
+      setErrorContext(null);
       try {
         await onDelete(ids, deleting.bandName, pw);
       } catch (e) {
-        setError(e instanceof Error ? e.message : "削除に失敗しました");
+        const msg = e instanceof Error ? e.message : "削除に失敗しました";
+        setError(msg);
+        setErrorContext(
+          makeContext(
+            "削除",
+            msg,
+            `日付: ${toKey(date)}、対象: ${deleting.bandName} ${deleting.startHour}:00、枠数: ${ids.length}`
+          )
+        );
         setBusy(false);
       }
       return;
     }
     setBusy(true);
     setError("");
+    setErrorContext(null);
     try {
       await onDeleteAdmin(ids);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "削除に失敗しました");
+      const msg = e instanceof Error ? e.message : "削除に失敗しました";
+      setError(msg);
+      setErrorContext(
+        makeContext(
+          "削除",
+          msg,
+          `日付: ${toKey(date)}、対象: ${deleting.bandName} ${deleting.startHour}:00、枠数: ${ids.length}`
+        )
+      );
       setBusy(false);
     }
   };
@@ -182,6 +228,7 @@ export default function DayModal({
                       setDeleting(deleting?.id === r.id ? null : r);
                       setDeletePassword("");
                       setError("");
+                      setErrorContext(null);
                     }}
                   >
                     削除
@@ -222,6 +269,17 @@ export default function DayModal({
                     </>
                   )}
                   {error && <div className="err">{error}</div>}
+                  {error && errorContext && (
+                    <div>
+                      <button
+                        type="button"
+                        className="reportbtn"
+                        onClick={() => onReportError(errorContext)}
+                      >
+                        管理者に報告する
+                      </button>
+                    </div>
+                  )}
                   <div className="delactions">
                     <button
                       className="dangerbtn"
@@ -301,6 +359,17 @@ export default function DayModal({
             />
             <div className="hint">この端末では次から入力いりません</div>
             {error && !deleting && <div className="err">{error}</div>}
+            {error && !deleting && errorContext && (
+              <div>
+                <button
+                  type="button"
+                  className="reportbtn"
+                  onClick={() => onReportError(errorContext)}
+                >
+                  管理者に報告する
+                </button>
+              </div>
+            )}
             <button className="submit" onClick={submit} disabled={busy}>
               {busy && !deleting ? "送信中…" : "＋ 予約を確定する"}
             </button>

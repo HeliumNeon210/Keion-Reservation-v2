@@ -42,6 +42,8 @@
  *   history         timestamp, action, actor, detail
  *   news            id, createdAt, text, author, official, important, expiresAt
  *                   （お知らせ。タブが無ければ初回アクセス時に自動で作る）
+ *   feedback        id, createdAt, type, body, bandName, context, status
+ *                   （要望・不具合報告。タブが無ければ初回利用時に自動作成する）
  */
 
 // 向け先のスプレッドシートID。空ならスクリプトに紐付いたシートを使う。
@@ -57,6 +59,7 @@ var SHEETS = {
   bands: ["bandName", "password", "memberCount", "createdAt"],
   history: ["timestamp", "action", "actor", "detail"],
   news: ["id", "createdAt", "text", "author", "official", "important", "expiresAt"],
+  feedback: ["id", "createdAt", "type", "body", "bandName", "context", "status"],
 };
 // 元の依頼文の基本時間: 月(1)・火(2)・木(4) は16時台と17時台、金(5)は17時台
 var DEFAULT_WEEKLY = [
@@ -150,6 +153,9 @@ function doPost(e) {
         break;
       case "deleteReservations":
         result = deleteReservations_(req);
+        break;
+      case "submitFeedback":
+        result = submitFeedback_(req);
         break;
       case "admin":
         result = admin_(req);
@@ -473,6 +479,59 @@ function checkSiteAdmin_(passcode, context) {
   clearAuthFailures_(key);
 }
 
+/* ================= 要望・不具合報告 ================= */
+
+var FEEDBACK_TYPES = ["要望", "不具合・エラー", "その他"];
+var FEEDBACK_STATUSES = ["未対応", "対応済み"];
+var FEEDBACK_BODY_MAX = 1000;
+var FEEDBACK_CONTEXT_MAX = 2000;
+
+// シートが無ければ見出し行つきで作る（遅延作成）。
+// feedback のように後から増えたタブは、setup() を再実行しなくても
+// 初回利用時に自動で用意できるようにする。
+function ensureSheet_(name) {
+  var sh = getSs().getSheetByName(name);
+  if (!sh) {
+    sh = getSs().insertSheet(name);
+    sh.appendRow(SHEETS[name]);
+  }
+  return sh;
+}
+
+// 要望・不具合報告の投稿。誰でも送れるよう認証なし。
+// type と body は必須で検証する。bandName / context は任意。
+// context はエラー報告の文脈（JSON文字列）で、長すぎる場合は切り詰める
+// （報告の導線を壊さないため、エラーにはしない）。
+// 保存は共通の書き込み経路 appendRow_ を通す。
+function submitFeedback_(req) {
+  var type = String(req.type || "");
+  if (FEEDBACK_TYPES.indexOf(type) < 0) {
+    throw new Error("種別が不正です: " + type);
+  }
+  var body = String(req.body || "").trim();
+  if (!body) throw new Error("内容が空です");
+  if (body.length > FEEDBACK_BODY_MAX) {
+    throw new Error("内容は" + FEEDBACK_BODY_MAX + "字までで入力してください");
+  }
+  var bandName = String(req.bandName || "").trim();
+  var context = String(req.context || "");
+  if (context.length > FEEDBACK_CONTEXT_MAX) {
+    context = context.slice(0, FEEDBACK_CONTEXT_MAX);
+  }
+  ensureSheet_("feedback");
+  var id = Utilities.getUuid();
+  appendRow_("feedback", [
+    id,
+    Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss"),
+    type,
+    body,
+    bandName,
+    context,
+    "未対応",
+  ]);
+  return { id: id };
+}
+
 /* ================= 管理者 ================= */
 
 function checkAdmin_(passcode, context) {
@@ -503,6 +562,9 @@ function checkAdmin_(passcode, context) {
 //     addNews {text, official, important, expiresAt, siteAdminPasscode} … お知らせ投稿
 //     deleteNews {id, siteAdminPasscode} … お知らせ削除（公式分はサイト管理者パスコード必須）
 //     listNews … お知らせ全件（期限切れ含む）を新しい順で返す
+//     listFeedback … 要望・報告の最新100件を新しい順で返す
+//     setFeedbackStatus {id, status} … 要望・報告の対応状況を切り替える
+//     deleteFeedback {id} … 要望・報告を削除する
 function admin_(req) {
   checkAdmin_(req.adminPasscode, "admin:" + String(req.op || ""));
   var actor = "管理者:" + String(req.adminName || "");
@@ -624,6 +686,47 @@ function admin_(req) {
     case "listNews":
       result.news = readNews_();
       break;
+    case "listFeedback": {
+      ensureSheet_("feedback");
+      var frows = readRows_("feedback");
+      result.feedback = frows
+        .slice(-100)
+        .reverse()
+        .map(function (r) {
+          return {
+            id: String(r.id || ""),
+            createdAt: String(r.createdAt || ""),
+            type: String(r.type || ""),
+            body: String(r.body || ""),
+            bandName: String(r.bandName || ""),
+            context: String(r.context || ""),
+            status: String(r.status || ""),
+          };
+        });
+      break;
+    }
+    case "setFeedbackStatus": {
+      var newStatus = String(req.status || "");
+      if (FEEDBACK_STATUSES.indexOf(newStatus) < 0) {
+        throw new Error("status が不正です: " + newStatus);
+      }
+      ensureSheet_("feedback");
+      var frows2 = readRowsWithRowNum_("feedback");
+      var ftarget = frows2.filter(function (r) { return String(r.id) === String(req.id); })[0];
+      if (!ftarget) throw new Error("要望・報告が見つかりません");
+      var statusCol = SHEETS.feedback.indexOf("status") + 1;
+      sheet_("feedback").getRange(ftarget._row, statusCol).setValue(newStatus);
+      result.status = newStatus;
+      break;
+    }
+    case "deleteFeedback": {
+      ensureSheet_("feedback");
+      var frows3 = readRowsWithRowNum_("feedback");
+      var ftarget3 = frows3.filter(function (r) { return String(r.id) === String(req.id); })[0];
+      if (!ftarget3) throw new Error("要望・報告が見つかりません");
+      sheet_("feedback").deleteRow(ftarget3._row);
+      break;
+    }
     default:
       throw new Error("不明な op です: " + op);
   }

@@ -68,3 +68,27 @@ export interface HistoryEntry {
   actor: string;
   detail: string; // JSON 文字列（GAS の記録そのまま）
 }
+
+// 要望・不具合報告の種別（GAS の検証リストと一致させる）
+export type FeedbackType = "要望" | "不具合・エラー" | "その他";
+
+// エラー報告に自動で付ける文脈。FeedbackModal から JSON 文字列化して送る。
+// パスワードなど送ってはいけない情報はここに入れない。
+export interface FeedbackContext {
+  operation: string; // 何の操作で出たか（例: 予約 / 削除 / データの読み込み）
+  message: string; // エラーメッセージ
+  params?: string; // その操作のパラメータ概要（日付・選んでいた時間など）
+  at: string; // 発生時刻
+  userAgent: string; // ブラウザ情報
+}
+
+// 要望・報告の1件分（投稿フォームの送信内容と、管理パネルの一覧で共用）
+export interface FeedbackEntry {
+  id: string;
+  createdAt: string;
+  type: string;
+  body: string;
+  bandName: string;
+  context: string; // FeedbackContext の JSON 文字列。手動の要望では空文字
+  status: string; // "未対応" | "対応済み"
+}
