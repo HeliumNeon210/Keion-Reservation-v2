@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BandInfo, HistoryEntry, SlotData } from "../types";
+import type { BandInfo, HistoryAlert, HistoryEntry, SlotData } from "../types";
 import type { AdminSession } from "../services/admin";
 import { adminAction } from "../services/api";
 import RangeForm from "./RangeForm";
@@ -8,6 +8,9 @@ const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
 interface Props {
   slotData: SlotData;
+  // 履歴の記録に失敗したアラート（無ければ null）。一般ユーザーの画面には
+  // 出さず、このパネル内でのみ警告する。
+  historyAlert: HistoryAlert | null;
   admin: AdminSession;
   // 成功したら App 側で再取得する。失敗時は例外を投げる（文言は GAS のもの）。
   onAction: (op: string, params: Record<string, unknown>) => Promise<void>;
@@ -76,6 +79,7 @@ function parseRemoved(detail: string): RemovedItem[] | null {
 // （その日の臨時枠・ブロックは日モーダル内の管理者セクションで扱う）
 export default function AdminPanel({
   slotData,
+  historyAlert,
   admin,
   onAction,
   onPasscodeChanged,
@@ -84,6 +88,11 @@ export default function AdminPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  // アラートは props の historyAlert をそのまま表示する。
+  // 手動で消すボタンは無く、履歴への書き写し（フラッシュ）が成功して
+  // App 側の再取得で null に戻ったときにだけ表示が消える。
+  const alert = historyAlert;
 
   const [weekday, setWeekday] = useState(1);
   const [bandName, setBandName] = useState("");
@@ -229,6 +238,24 @@ export default function AdminPanel({
         </button>
         <h2>管理パネル</h2>
         <div className="msub">毎週枠・バンド・パスコード・履歴の管理</div>
+
+        {alert && (
+          <div className="alertbox">
+            <div className="alerttitle">
+              履歴に記録できなかった操作があります
+            </div>
+            <div className="alertguide">
+              操作自体はできていますが、記録の保存に失敗しています。この警告はここでは直せないので、そのままにしてサイト管理者に伝えてください
+            </div>
+            <div className="alertdetail">
+              最終失敗：{alert.at}（{alert.action} / {alert.actor}）
+              {alert.count > 1 && ` ・ これまでに${alert.count}回`}
+            </div>
+            {alert.error && (
+              <div className="alertdetail">エラー：{alert.error}</div>
+            )}
+          </div>
+        )}
 
         <div className="sect">毎週枠</div>
         {WEEKDAYS.map((label, wd) => {
