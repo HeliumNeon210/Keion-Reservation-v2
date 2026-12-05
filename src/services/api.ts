@@ -126,6 +126,8 @@ export function deleteReservations(params: {
 //   changePasscode    { newPasscode }
 //   listBands         → { op, bands: BandInfo[] }
 //   getHistory        → { op, history: HistoryEntry[] }
+//   restoreReservations { items: [{date, startTime, bandName, memberCount?, groupId?}] }
+//                     → { op, restoredIds: string[] }
 // 範囲指定は GAS 側で1時間単位の枠に分割される。
 export function adminAction<T = { op: string }>(
   op: string,
