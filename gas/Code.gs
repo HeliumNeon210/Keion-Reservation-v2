@@ -641,6 +641,7 @@ function admin_(req) {
     }
     case "restoreReservations":
       result.restoredIds = restoreReservations_(req);
+      break;
     case "addNews": {
       var text = String(req.text || "").trim();
       if (!text) throw new Error("お知らせの本文が空です");
