@@ -306,7 +306,8 @@ label.f {
   flex: 1;
 }
 input,
-select {
+select,
+textarea {
   width: 100%;
   padding: 13px 14px;
   font-size: 15px;
@@ -314,6 +315,10 @@ select {
   border-radius: 14px;
   background: #f7f8fa;
   color: #1d2129;
+}
+textarea {
+  font-family: inherit;
+  resize: vertical;
 }
 .submit {
   display: block;
@@ -692,4 +697,62 @@ table.bandtable th {
   color: #62676e;
   margin-top: 4px;
   word-break: break-all;
+}
+
+/* 要望・不具合報告 */
+.stage.top {
+  z-index: 30;
+}
+.reportbtn {
+  background: #fff;
+  color: #066e6e;
+  border: 1px solid #0ea5a5;
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-size: 13px;
+  font-weight: bold;
+  cursor: pointer;
+  margin-top: 10px;
+}
+.ctxbox {
+  background: #fdf6ec;
+  border: 1px solid #ecd9ae;
+  border-radius: 14px;
+  padding: 12px 14px;
+  margin-top: 16px;
+}
+.ctxtitle {
+  font-size: 13px;
+  font-weight: bold;
+  color: #8a6410;
+}
+.ctxdetail {
+  font-size: 12.5px;
+  color: #62676e;
+  margin-top: 4px;
+  word-break: break-all;
+}
+.okmsg.big {
+  font-size: 16px;
+  font-weight: bold;
+  margin: 22px 0 6px;
+}
+.fbstatus {
+  background: #fdf0dd;
+  color: #9a6206;
+  border-radius: 999px;
+  padding: 1px 10px;
+  font-size: 12px;
+  font-weight: bold;
+}
+.fbstatus.done {
+  background: #e3f3e8;
+  color: #178a4c;
+}
+.fbbody {
+  font-size: 14px;
+  color: #1d2129;
+  margin-top: 6px;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
