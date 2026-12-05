@@ -306,7 +306,8 @@ label.f {
   flex: 1;
 }
 input,
-select {
+select,
+textarea {
   width: 100%;
   padding: 13px 14px;
   font-size: 15px;
@@ -314,6 +315,10 @@ select {
   border-radius: 14px;
   background: #f7f8fa;
   color: #1d2129;
+  font-family: inherit;
+}
+textarea {
+  resize: vertical;
 }
 .submit {
   display: block;
@@ -692,4 +697,106 @@ table.bandtable th {
   color: #62676e;
   margin-top: 4px;
   word-break: break-all;
+}
+
+/* お知らせ欄（カレンダーの上） */
+.newsbox {
+  border-bottom: 1px solid #eef3f3;
+  padding: 12px 4px 4px;
+  margin-bottom: 4px;
+}
+.newsbox-title {
+  font-size: 13px;
+  font-weight: bold;
+  color: #62676e;
+  margin-bottom: 8px;
+}
+.newsrow {
+  background: #f3fafa;
+  border: 1px solid #d5eded;
+  border-radius: 12px;
+  padding: 9px 12px;
+  margin-bottom: 8px;
+}
+.newsrow.official {
+  background: #e0f5f5;
+  border-color: #0ea5a5;
+}
+.newsrow.important {
+  background: #fdf0dd;
+  border-color: #e8c88a;
+}
+.newshead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: #62676e;
+}
+.newsbadge {
+  background: #0ea5a5;
+  color: #fff;
+  font-size: 11px;
+  font-weight: bold;
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+.newsbadge.imp {
+  background: #c0392b;
+}
+.newsdate {
+  color: #62676e;
+}
+.newsauthor {
+  color: #1d2129;
+}
+.newsexpires {
+  color: #9a6206;
+}
+.newstext {
+  font-size: 14.5px;
+  color: #1d2129;
+  margin-top: 4px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* 重要なお知らせのポップアップ */
+.popupnews {
+  margin-top: 16px;
+}
+.popupnews .newsrow {
+  margin-bottom: 0;
+}
+
+/* 管理パネルのお知らせ */
+.checkline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  margin-top: 14px;
+  color: #1d2129;
+  cursor: pointer;
+}
+.checkline input {
+  width: auto;
+}
+.newsadminlist {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+}
+.newsadminitem {
+  border: 1px solid #e3e3e3;
+  border-radius: 12px;
+  padding: 9px 12px;
+  margin-bottom: 8px;
+}
+.newsdelpass {
+  width: auto;
+  flex: 1;
+  padding: 9px 12px;
+  font-size: 14px;
 }
