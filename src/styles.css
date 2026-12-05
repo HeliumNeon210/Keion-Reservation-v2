@@ -91,7 +91,7 @@ table.cal th.sat {
   color: #2f6db3;
 }
 table.cal td {
-  height: 118px;
+  height: 124px;
   vertical-align: top;
   padding: 7px;
   border-top: 1px solid #f0f0f0;
@@ -120,7 +120,7 @@ table.cal td.freeday {
 }
 .ev {
   display: block;
-  font-size: 11px;
+  font-size: 12.5px;
   line-height: 1.35;
   border-radius: 6px;
   padding: 3px 6px;
@@ -334,11 +334,11 @@ select {
 }
 @media (max-width: 560px) {
   table.cal td {
-    height: 96px;
+    height: 108px;
     padding: 5px;
   }
   .ev {
-    font-size: 10px;
+    font-size: 11px;
   }
   .navspacer {
     display: none;
