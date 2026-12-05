@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BandInfo, HistoryEntry, SlotData } from "../types";
+import type { BandInfo, HistoryAlert, HistoryEntry, SlotData } from "../types";
 import type { AdminSession } from "../services/admin";
 import { adminAction } from "../services/api";
 import RangeForm from "./RangeForm";
@@ -8,6 +8,9 @@ const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
 interface Props {
   slotData: SlotData;
+  // 履歴の記録に失敗したアラート（無ければ null）。一般ユーザーの画面には
+  // 出さず、このパネル内でのみ警告する。
+  historyAlert: HistoryAlert | null;
   admin: AdminSession;
   // 成功したら App 側で再取得する。失敗時は例外を投げる（文言は GAS のもの）。
   onAction: (op: string, params: Record<string, unknown>) => Promise<void>;
@@ -27,6 +30,7 @@ function hourStr(h: number): string {
 // （その日の臨時枠・ブロックは日モーダル内の管理者セクションで扱う）
 export default function AdminPanel({
   slotData,
+  historyAlert,
   admin,
   onAction,
   onPasscodeChanged,
@@ -35,6 +39,13 @@ export default function AdminPanel({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  // アラートは App 側の再取得でも更新されるので、手元の表示と同期させる。
+  // 「確認して消す」が成功したら、その場で表示も消す。
+  const [alert, setAlert] = useState<HistoryAlert | null>(historyAlert);
+  useEffect(() => {
+    setAlert(historyAlert);
+  }, [historyAlert]);
 
   const [weekday, setWeekday] = useState(1);
   const [bandName, setBandName] = useState("");
@@ -102,6 +113,23 @@ export default function AdminPanel({
     }
   };
 
+  // 履歴アラートの確認・消去。成功したら表示も消える
+  // （onAction 経由で App 側も再取得され、historyAlert は null に戻る）。
+  const clearAlert = async () => {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await onAction("clearHistoryAlert", {});
+      setAlert(null);
+      setNotice("アラートを確認しました");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "アラートの消去に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const resetPassword = async () => {
     if (bandName.trim() === "" || newPassword === "") {
       setError("バンド名と新しいパスワードを入力してください");
@@ -160,6 +188,30 @@ export default function AdminPanel({
         </button>
         <h2>管理パネル</h2>
         <div className="msub">毎週枠・バンド・パスコード・履歴の管理</div>
+
+        {alert && (
+          <div className="alertbox">
+            <div className="alerttitle">
+              履歴に記録できなかった操作があります
+            </div>
+            <div className="alertdetail">
+              最終失敗：{alert.at}（{alert.action} / {alert.actor}）
+              {alert.count > 1 && ` ・ これまでに${alert.count}回`}
+            </div>
+            {alert.error && (
+              <div className="alertdetail">エラー：{alert.error}</div>
+            )}
+            <div className="delactions">
+              <button
+                className="smallbtn"
+                disabled={busy}
+                onClick={clearAlert}
+              >
+                確認して消す
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="sect">毎週枠</div>
         {WEEKDAYS.map((label, wd) => {
