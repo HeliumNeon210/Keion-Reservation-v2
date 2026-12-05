@@ -26,3 +26,20 @@ export interface ApiData {
   reservations: Reservation[];
   slotData: SlotData;
 }
+
+// 管理パネルのバンド一覧（GAS の admin op: listBands の1件分）
+// パスワードを含むのは、忘れたバンドに管理者が教えるため（仕様決定）
+export interface BandInfo {
+  bandName: string;
+  password: string;
+  memberCount: number | ""; // 普段の人数。未設定なら空文字
+  createdAt: string; // 登録日時（シートの表示値そのまま）
+}
+
+// 管理パネルの履歴（GAS の admin op: getHistory の1件分）
+export interface HistoryEntry {
+  timestamp: string; // シートの表示値そのまま
+  action: string;
+  actor: string;
+  detail: string; // JSON 文字列（GAS の記録そのまま）
+}
