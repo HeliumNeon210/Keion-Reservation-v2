@@ -266,6 +266,12 @@ function deleteReservations_(req) {
           date: normalizeDateString(r.date),
           startTime: normalizeTimeString(r.startTime),
           bandName: String(r.bandName),
+          // 復元時に人数とまとめ予約の束ね直しができるよう、人数と groupId も残す
+          memberCount:
+            r.memberCount === "" || r.memberCount == null
+              ? ""
+              : Number(r.memberCount),
+          groupId: String(r.groupId || ""),
         };
       }),
     });
