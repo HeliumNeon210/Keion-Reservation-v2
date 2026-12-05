@@ -25,6 +25,9 @@
  * - 履歴の書き込みは失敗したら少し待って最大2回までやり直し、
  *   それでも失敗したら握りつぶして本来の操作を通す。握りつぶした
  *   事実は console.error で実行ログに残す（履歴シートには書けないため）。
+ *   あわせてスクリプトプロパティ HISTORY_ALERT にアラートを残し、
+ *   doGet の historyAlert として返して管理パネルに警告を出す。
+ *   管理者が確認したら、管理者 op の clearHistoryAlert で消す。
  *
  * シート構成:
  *   reservations    id, date, startTime, bandName, memberCount, groupId
@@ -97,6 +100,8 @@ function setup() {
 function doGet() {
   return json_({
     ok: true,
+    // 履歴の記録に失敗したアラート（無ければ null）。表示は管理パネル内だけ。
+    historyAlert: readHistoryAlert_(),
     reservations: readRows_("reservations").map(function (r) {
       return {
         id: String(r.id),
@@ -419,6 +424,7 @@ function checkAdmin_(passcode, context) {
 //     changePasscode {newPasscode} … スクリプトプロパティを書き換える
 //     listBands … 全バンド（パスワード含む）を返す。管理者がサイト上で完結させるため
 //     getHistory … 履歴の最新100件を新しい順で返す
+//     clearHistoryAlert … 履歴の記録失敗アラートを確認済みにして消す
 function admin_(req) {
   checkAdmin_(req.adminPasscode, "admin:" + String(req.op || ""));
   var actor = "管理者:" + String(req.adminName || "");
@@ -493,6 +499,9 @@ function admin_(req) {
         });
       break;
     }
+    case "clearHistoryAlert":
+      clearHistoryAlert_();
+      break;
     default:
       throw new Error("不明な op です: " + op);
   }
@@ -651,11 +660,70 @@ function logHistory_(action, actor, detail) {
           " actor=" + actor +
           " error=" + (e && e.message ? e.message : e)
         );
+        saveHistoryAlert_(action, actor, e);
         return;
       }
       Utilities.sleep(waits[attempt]);
     }
   }
+}
+
+/* ================= 履歴アラート ================= */
+
+// 履歴の書き込みがリトライ上限まで失敗した事実を残す置き場所。
+// 履歴シート自体には書けないので、スクリプトプロパティに分けて持つ。
+// doGet の応答（historyAlert）に載せて管理パネルに警告を出し、
+// 管理者が確認したら管理者 op の clearHistoryAlert で消す。
+var HISTORY_ALERT_KEY = "HISTORY_ALERT";
+
+// アラートを保存する。既存のアラートがあれば count を積み増し、
+// at / action / actor / error は最新の失敗で上書きする。
+// detail は持たないので、パスコード類が混ざることはない。
+// 保存自体の失敗で本来の操作を潰さないよう、例外は飲んで実行ログに逃がす。
+function saveHistoryAlert_(action, actor, err) {
+  try {
+    var prev = readHistoryAlert_();
+    var alert = {
+      at: Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss"),
+      action: String(action || ""),
+      actor: String(actor || ""),
+      error: String(err && err.message ? err.message : err).slice(0, 300),
+      count: (prev && Number(prev.count) ? Number(prev.count) : 0) + 1,
+    };
+    PropertiesService.getScriptProperties().setProperty(
+      HISTORY_ALERT_KEY,
+      JSON.stringify(alert)
+    );
+  } catch (e) {
+    console.error(
+      "履歴アラートの保存にも失敗しました: " +
+        (e && e.message ? e.message : e)
+    );
+  }
+}
+
+// アラートを読む。無ければ null。壊れていたら null として扱う。
+function readHistoryAlert_() {
+  var raw = PropertiesService.getScriptProperties().getProperty(HISTORY_ALERT_KEY);
+  if (!raw) return null;
+  try {
+    var parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return null;
+    return {
+      at: String(parsed.at || ""),
+      action: String(parsed.action || ""),
+      actor: String(parsed.actor || ""),
+      error: String(parsed.error || ""),
+      count: Number(parsed.count) || 1,
+    };
+  } catch (e) {
+    return null;
+  }
+}
+
+// アラートを消す（管理者 op: clearHistoryAlert から呼ぶ）。
+function clearHistoryAlert_() {
+  PropertiesService.getScriptProperties().deleteProperty(HISTORY_ALERT_KEY);
 }
 
 // 失敗した操作を履歴に残す（doPost の catch から呼ぶ）。
