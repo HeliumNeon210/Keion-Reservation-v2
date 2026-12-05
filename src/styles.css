@@ -1,10 +1,73 @@
+/* テーマ変数。既定はティールで、html の data-theme 属性で切り替える。
+   各テーマは色の役割（アクセント／濃い色／薄い色／ページ地）のセット。 */
+:root {
+  --accent: #0ea5a5;
+  --accent-dark: #066e6e;
+  --accent-light: #e0f5f5;
+  --accent-cell: #eafafa;
+  --accent-soft: #f3fafa;
+  --accent-line: #d5eded;
+  --accent-legend-line: #bfe3e3;
+  --page-bg: #dde8e8;
+  --card-line: #cfe0e0;
+  --card-shadow: rgba(10, 60, 60, 0.14);
+}
+:root[data-theme="blue"] {
+  --accent: #2b7cd3;
+  --accent-dark: #1a5c9e;
+  --accent-light: #e1eefb;
+  --accent-cell: #ecf4fd;
+  --accent-soft: #f3f8fd;
+  --accent-line: #d3e4f5;
+  --accent-legend-line: #bcd8f3;
+  --page-bg: #dfe8f2;
+  --card-line: #cfdfef;
+  --card-shadow: rgba(20, 60, 110, 0.14);
+}
+:root[data-theme="pink"] {
+  --accent: #d6336c;
+  --accent-dark: #a61e4d;
+  --accent-light: #fde3ee;
+  --accent-cell: #feeff5;
+  --accent-soft: #fdf3f7;
+  --accent-line: #f6d3e0;
+  --accent-legend-line: #f3bfd4;
+  --page-bg: #f6e3ea;
+  --card-line: #eed3de;
+  --card-shadow: rgba(120, 20, 60, 0.12);
+}
+:root[data-theme="green"] {
+  --accent: #2f9e44;
+  --accent-dark: #1f7031;
+  --accent-light: #e0f4e4;
+  --accent-cell: #ebf8ee;
+  --accent-soft: #f2faf4;
+  --accent-line: #d2ecd8;
+  --accent-legend-line: #bce3c6;
+  --page-bg: #e0eee1;
+  --card-line: #cfe4d2;
+  --card-shadow: rgba(15, 70, 30, 0.13);
+}
+:root[data-theme="purple"] {
+  --accent: #7048c9;
+  --accent-dark: #4f2f96;
+  --accent-light: #eae4fa;
+  --accent-cell: #f1edfc;
+  --accent-soft: #f7f4fd;
+  --accent-line: #ddd2f5;
+  --accent-legend-line: #c9b8f0;
+  --page-bg: #e6e1f4;
+  --card-line: #d5cdee;
+  --card-shadow: rgba(50, 30, 110, 0.14);
+}
+
 * {
   box-sizing: border-box;
 }
 body {
   margin: 0;
   font-family: "Hiragino Kaku Gothic ProN", "Yu Gothic", sans-serif;
-  background: #dde8e8;
+  background: var(--page-bg);
   color: #1d2129;
 }
 .wrap {
@@ -15,8 +78,8 @@ body {
 .card {
   background: #fff;
   border-radius: 24px;
-  border: 1px solid #cfe0e0;
-  box-shadow: 0 4px 18px rgba(10, 60, 60, 0.14);
+  border: 1px solid var(--card-line);
+  box-shadow: 0 4px 18px var(--card-shadow);
   padding: 10px 18px 16px;
   margin-bottom: 18px;
 }
@@ -55,7 +118,7 @@ body {
   min-width: 150px;
 }
 .todaybtn {
-  background: #dde8e8;
+  background: var(--page-bg);
   color: #1d2129;
   border: 1px solid #ccc;
   border-radius: 999px;
@@ -102,7 +165,7 @@ table.cal td {
   cursor: pointer;
 }
 table.cal td.freeday {
-  background: #eafafa;
+  background: var(--accent-cell);
 }
 .dnum {
   color: #5f6771;
@@ -114,7 +177,7 @@ table.cal td.freeday {
   justify-content: center;
   width: 30px;
   height: 30px;
-  background: #0ea5a5;
+  background: var(--accent);
   color: #fff;
   border-radius: 50%;
   font-weight: bold;
@@ -135,8 +198,8 @@ table.cal td.freeday {
   color: #333;
 }
 .ev.free {
-  background: #e0f5f5;
-  color: #066e6e;
+  background: var(--accent-light);
+  color: var(--accent-dark);
   font-weight: bold;
 }
 .ev.extra {
@@ -158,8 +221,8 @@ table.cal td.freeday {
   display: inline-block;
   width: 12px;
   height: 12px;
-  background: #eafafa;
-  border: 1px solid #bfe3e3;
+  background: var(--accent-cell);
+  border: 1px solid var(--accent-legend-line);
   margin-right: 5px;
   vertical-align: -1px;
 }
@@ -223,8 +286,8 @@ table.cal td.freeday {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #f3fafa;
-  border: 1px solid #d5eded;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
   border-radius: 16px;
   padding: 14px 16px;
   margin-bottom: 10px;
@@ -259,7 +322,7 @@ table.cal td.freeday {
   color: #62676e;
 }
 .slotrow .book {
-  color: #066e6e;
+  color: var(--accent-dark);
   font-size: 14px;
   font-weight: bold;
 }
@@ -288,8 +351,8 @@ label.f {
   background: #fff;
 }
 .chk.on {
-  border-color: #0ea5a5;
-  background: #f3fafa;
+  border-color: var(--accent);
+  background: var(--accent-soft);
   font-weight: bold;
 }
 .chk small {
@@ -322,7 +385,7 @@ select {
   padding: 15px;
   font-size: 16px;
   font-weight: bold;
-  background: #0ea5a5;
+  background: var(--accent);
   color: #fff;
   border: none;
   border-radius: 16px;
@@ -348,8 +411,8 @@ select {
 .retrybtn {
   margin-top: 14px;
   background: #fff;
-  color: #066e6e;
-  border: 1px solid #0ea5a5;
+  color: var(--accent-dark);
+  border: 1px solid var(--accent);
   border-radius: 999px;
   padding: 9px 26px;
   font-size: 14px;
@@ -472,7 +535,7 @@ select {
   background: #fff;
 }
 .dayrow.freeday {
-  background: #eafafa;
+  background: var(--accent-cell);
 }
 .dayrow.noslot {
   display: flex;
@@ -489,7 +552,7 @@ select {
 }
 .todaybadge {
   display: inline-block;
-  background: #0ea5a5;
+  background: var(--accent);
   color: #fff;
   font-size: 11px;
   border-radius: 999px;
@@ -506,8 +569,14 @@ select {
 
 /* フッターと管理者モード */
 .footer {
-  text-align: right;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
   padding: 2px 6px 10px;
+}
+.footer .adminbar {
+  flex: 1;
 }
 .adminlink {
   background: none;
@@ -527,11 +596,11 @@ select {
 .adminstate {
   font-size: 13px;
   font-weight: bold;
-  color: #066e6e;
+  color: var(--accent-dark);
   margin-right: auto;
 }
 .smallbtn {
-  background: #0ea5a5;
+  background: var(--accent);
   color: #fff;
   border: none;
   border-radius: 999px;
@@ -658,7 +727,7 @@ table.bandtable td {
   white-space: nowrap;
 }
 table.bandtable th {
-  background: #f3fafa;
+  background: var(--accent-soft);
   font-weight: bold;
 }
 
@@ -692,4 +761,54 @@ table.bandtable th {
   color: #62676e;
   margin-top: 4px;
   word-break: break-all;
+}
+
+/* テーマ切り替え（端末ごとの設定） */
+.themelink {
+  background: none;
+  border: none;
+  color: #8a939c;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 6px 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.themedot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 1px solid rgba(0, 0, 0, 0.12);
+}
+.modal.narrow {
+  max-width: 420px;
+}
+.themepanel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 18px;
+}
+.themeopt {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background: #fff;
+  border: 2px solid #e3e3e3;
+  border-radius: 999px;
+  padding: 9px 16px 9px 10px;
+  font-size: 14px;
+  color: #1d2129;
+  cursor: pointer;
+}
+.themeopt.on {
+  border-color: var(--accent);
+  font-weight: bold;
+}
+.themeswatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
 }
