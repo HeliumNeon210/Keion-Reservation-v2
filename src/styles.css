@@ -558,6 +558,32 @@ select {
   margin-top: 10px;
 }
 
+/* 履歴の記録失敗アラート（管理パネル内だけに表示） */
+.alertbox {
+  background: #fdf8ee;
+  border: 1px solid #ecd9ae;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-top: 14px;
+}
+.alerttitle {
+  font-weight: bold;
+  font-size: 14px;
+  color: #8a6410;
+}
+.alertguide {
+  font-size: 13px;
+  color: #5f4b08;
+  margin-top: 6px;
+  line-height: 1.6;
+}
+.alertdetail {
+  font-size: 13px;
+  color: #62676e;
+  margin-top: 4px;
+  word-break: break-all;
+}
+
 /* 管理パネル・管理者セクションの部品 */
 .adminrow {
   display: flex;
