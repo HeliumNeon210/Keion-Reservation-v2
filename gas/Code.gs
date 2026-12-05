@@ -17,8 +17,11 @@
  * - ID はすべて Utilities.getUuid() で作る（時刻ベースのIDは使わない）。
  * - ユーザー入力の文字列は sanitizeCell_ を通してからシートに書き、
  *   先頭の = + - @ による数式インジェクションを防ぐ。
- * - パスワード照合は CacheService で失敗回数を数え、連続失敗が続くと
- *   一時ロックして総当たりを防ぐ（assertNotAuthLocked_ など）。
+ * - パスワード照合は CacheService で失敗回数を数え、失敗が溜まった対象は
+ *   照合前に応答を遅らせて総当たりを防ぐ（遅延式。applyAuthDelay_ など）。
+ *   ロックはしないので、正規の利用者が締め出されることはない。
+ * - 失敗した操作も履歴に残す（照合失敗は authFailed、その他は failed）。
+ *   どちらの detail にもパスワード類は入れない。
  *
  * シート構成:
  *   reservations    id, date, startTime, bandName, memberCount, groupId
@@ -134,6 +137,7 @@ function doPost(e) {
     }
     return json_({ ok: true, result: result });
   } catch (err) {
+    logFailedOperation_(req, err); // 失敗も履歴に残す（エラー自体はそのまま返す）
     return json_({ ok: false, error: String(err && err.message ? err.message : err) });
   }
 }
@@ -219,6 +223,7 @@ function addReservations_(req) {
     });
     logHistory_("reserve", bandName, {
       date: date, hours: hours, ids: created, groupId: groupId,
+      memberCount: memberCount || band.memberCount,
     });
     return { ids: created, groupId: groupId };
   } finally {
@@ -242,13 +247,13 @@ function deleteReservations_(req) {
 
     var actor;
     if (req.adminPasscode) {
-      checkAdmin_(req.adminPasscode);
+      checkAdmin_(req.adminPasscode, "delete");
       actor = "管理者:" + String(req.adminName || "");
     } else {
       var bandName = String(req.bandName || "").trim();
       var band = findBand_(bandName);
       if (!band) throw new Error("バンドが登録されていません");
-      verifyBandPassword_(band, String(req.password || ""));
+      verifyBandPassword_(band, String(req.password || ""), "delete");
       var others = targets.filter(function (r) { return String(r.bandName) !== bandName; });
       if (others.length) throw new Error("他のバンドの予約は消せません");
       actor = bandName;
@@ -291,7 +296,7 @@ function findBand_(bandName) {
 function verifyOrRegisterBand_(bandName, password, memberCount) {
   var band = findBand_(bandName);
   if (band) {
-    verifyBandPassword_(band, password);
+    verifyBandPassword_(band, password, "reserve");
     return band;
   }
   appendRow_("bands", [bandName, password, memberCount || "", new Date()]);
@@ -301,32 +306,39 @@ function verifyOrRegisterBand_(bandName, password, memberCount) {
   });
   logHistory_("registerBand", bandName, {
     claimedReservations: existing.map(function (r) { return String(r.id); }),
+    memberCount: memberCount || "",
   });
   return { bandName: bandName, password: password, memberCount: memberCount || "" };
 }
 
 // バンドのパスワード照合（総当たり対策つき）。
-// ロック中は正しくても受け付けず、間違えれば失敗として記録し、
-// 合っていれば失敗カウントをリセットする。
-function verifyBandPassword_(band, password) {
+// 失敗が溜まっているバンドは照合前に遅延がかかるが、正しいパスワードは
+// いつでも通る。間違えれば失敗として履歴に残し、合っていればリセットする。
+// context は履歴に残す文脈（"reserve" / "delete" など、操作の種類）。
+function verifyBandPassword_(band, password, context) {
   var key = authFailKey_("band", String(band.bandName));
-  assertNotAuthLocked_(key);
+  applyAuthDelay_(key);
   if (String(band.password) !== String(password)) {
-    noteAuthFailure_(key); // 上限到達時はここでロックのエラーを投げる
-    throw new Error("パスワードが違います");
+    noteAuthFailure_(key);
+    logAuthFailure_(String(band.bandName), context);
+    throw authError_("パスワードが違います");
   }
   clearAuthFailures_(key);
 }
 
 /* ================= 認証の総当たり対策 ================= */
 
-// パスワード・パスコードの照合に連続で失敗した対象を一時的に止める。
-// CacheService（スクリプトキャッシュ）に失敗回数とロックを持ち、
-// AUTH_MAX_FAILS 回連続で失敗すると AUTH_LOCK_SECONDS 秒のあいだ
-// 正しいパスワードでも受け付けない。成功するとカウントはリセットされる。
-// キャッシュが期限切れで消えればカウントも消える、という割り切り。
-var AUTH_MAX_FAILS = 10;
-var AUTH_LOCK_SECONDS = 600; // 10分
+// 遅延式: パスワード・パスコードの照合に連続で失敗した対象について、
+// 照合の前に Utilities.sleep で応答を遅らせる。失敗回数が増えるほど
+// 遅延は伸び（上限あり）、総当たりは時間的に成立しなくなる。
+// ロック（正しいパスワードでも拒否）はしないので、正規の利用者が
+// 嫌がらせで締め出されることはない。成功するとカウントはリセットされる。
+// 失敗回数は CacheService（スクリプトキャッシュ）に持ち、保持期間が
+// 切れれば自然にリセットされる、という割り切り。
+var AUTH_DELAY_START = 3; // 溜まっている失敗がこの回数以上なら遅延する
+var AUTH_DELAY_STEP_SECONDS = 5; // 失敗が1回増えるごとの遅延の伸び
+var AUTH_DELAY_MAX_SECONDS = 30; // 遅延の上限
+var AUTH_COUNT_SECONDS = 600; // 失敗カウントの保持期間（失敗のたびに延長）
 
 // 対象を区別するキャッシュキー。対象名はそのままキーに使わず
 // エンコードして、キーの長さ上限や特殊文字の影響を受けないようにする。
@@ -334,50 +346,62 @@ function authFailKey_(scope, subject) {
   return "authfail:" + scope + ":" + Utilities.base64EncodeWebSafe(String(subject || ""));
 }
 
-function authLockKey_(key) {
-  return key + ":lock";
+// 溜まっている失敗回数から遅延秒数を決める。
+// AUTH_DELAY_START 未満は 0、以降は失敗1回ごとに STEP 秒ずつ伸びて MAX で頭打ち。
+function authDelaySeconds_(count) {
+  if (count < AUTH_DELAY_START) return 0;
+  var sec = (count - AUTH_DELAY_START + 1) * AUTH_DELAY_STEP_SECONDS;
+  return Math.min(sec, AUTH_DELAY_MAX_SECONDS);
 }
 
-// ロック中ならエラーを投げる。照合の前に必ず呼ぶ。
-function assertNotAuthLocked_(key) {
-  var cache = CacheService.getScriptCache();
-  if (cache.get(authLockKey_(key))) {
-    throw new Error("試行が多すぎます。しばらく（約10分）待ってからもう一度お試しください");
-  }
+// 照合の前に必ず呼ぶ。失敗が溜まっている対象は応答を遅らせる。
+function applyAuthDelay_(key) {
+  var count = Number(CacheService.getScriptCache().get(key) || 0);
+  var sec = authDelaySeconds_(count);
+  if (sec > 0) Utilities.sleep(sec * 1000);
 }
 
-// 失敗を1回分記録する。カウントの保持期間はロックと同じ長さで、
-// 失敗のたびに張り直す（間隔を空けると自然にリセットされる）。
-// 上限に達したらロックをかけ、この呼び出し自体をロックのエラーで投げ直す
-// （上限到達の失敗は「パスワードが違います」ではなくロックとして伝える）。
+// 失敗を1回分記録する。保持期間は失敗のたびに張り直す
+// （間隔を空けると自然にリセットされる）。
 function noteAuthFailure_(key) {
   var cache = CacheService.getScriptCache();
   var count = Number(cache.get(key) || 0) + 1;
-  if (count >= AUTH_MAX_FAILS) {
-    cache.put(authLockKey_(key), "1", AUTH_LOCK_SECONDS);
-    cache.remove(key);
-    throw new Error("試行が多すぎます。しばらく（約10分）待ってからもう一度お試しください");
-  }
-  cache.put(key, String(count), AUTH_LOCK_SECONDS);
+  cache.put(key, String(count), AUTH_COUNT_SECONDS);
 }
 
-// 成功したらカウント（と、念のためロック）を消す。
+// 成功したらカウントを消す。
 function clearAuthFailures_(key) {
-  var cache = CacheService.getScriptCache();
-  cache.remove(key);
-  cache.remove(authLockKey_(key));
+  CacheService.getScriptCache().remove(key);
+}
+
+// 照合失敗を履歴に残す。detail は文脈（どの操作での失敗か）だけで、
+// パスワード類は絶対に入れない。記録自体の失敗で本来の認証エラーを
+// 潰さないよう、例外は飲む。
+function logAuthFailure_(actor, context) {
+  try {
+    logHistory_("authFailed", actor, { context: String(context || "") });
+  } catch (ignore) {}
+}
+
+// 照合失敗のエラーに印を付ける。doPost 側の汎用 "failed" 記録で、
+// authFailed として記録済みのものを二重に残さないための印。
+function authError_(message) {
+  var err = new Error(message);
+  err.authFailedLogged = true;
+  return err;
 }
 
 /* ================= 管理者 ================= */
 
-function checkAdmin_(passcode) {
+function checkAdmin_(passcode, context) {
   var expected = PropertiesService.getScriptProperties().getProperty("ADMIN_PASSCODE");
   if (!expected) throw new Error("管理者パスコードが未設定です（スクリプトプロパティ ADMIN_PASSCODE）");
   var key = authFailKey_("admin", "");
-  assertNotAuthLocked_(key);
+  applyAuthDelay_(key);
   if (String(passcode) !== expected) {
-    noteAuthFailure_(key); // 上限到達時はここでロックのエラーを投げる
-    throw new Error("管理者パスコードが違います");
+    noteAuthFailure_(key);
+    logAuthFailure_("管理者", context);
+    throw authError_("管理者パスコードが違います");
   }
   clearAuthFailures_(key);
 }
@@ -393,7 +417,7 @@ function checkAdmin_(passcode) {
 //     listBands … 全バンド（パスワード含む）を返す。管理者がサイト上で完結させるため
 //     getHistory … 履歴の最新100件を新しい順で返す
 function admin_(req) {
-  checkAdmin_(req.adminPasscode);
+  checkAdmin_(req.adminPasscode, "admin:" + String(req.op || ""));
   var actor = "管理者:" + String(req.adminName || "");
   var op = req.op;
   var result = { op: op };
@@ -604,7 +628,33 @@ function sanitizeCell_(v) {
 }
 
 function logHistory_(action, actor, detail) {
-  appendRow_("history", [new Date(), action, actor, JSON.stringify(detail || {})]);
+  // 時刻は日本時間の文字列で記録する（Date のままだとシート側の表示がずれるため）
+  var ts = Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss");
+  appendRow_("history", [ts, action, actor, JSON.stringify(detail || {})]);
+}
+
+// 失敗した操作を履歴に残す（doPost の catch から呼ぶ）。
+// パスワード照合の失敗は照合地点で authFailed として記録済みなので、
+// 印（authFailedLogged）の付いたエラーは二重に残さない。
+// detail は操作の種類とエラーメッセージだけ。パスワード類は入れない。
+// 記録自体の失敗で本来のエラーを潰さないよう、例外は飲む。
+function logFailedOperation_(req, err) {
+  try {
+    if (err && err.authFailedLogged) return;
+    if (!req) return;
+    var actor = "";
+    if (req.action === "admin" || req.adminPasscode) {
+      actor = "管理者:" + String(req.adminName || "");
+    } else if (req.bandName) {
+      actor = String(req.bandName).trim();
+    }
+    var detail = {
+      action: String(req.action || ""),
+      error: String(err && err.message ? err.message : err),
+    };
+    if (req.action === "admin") detail.op = String(req.op || "");
+    logHistory_("failed", actor, detail);
+  } catch (ignore) {}
 }
 
 function checkMemberCount_(n) {
