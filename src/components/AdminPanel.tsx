@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { BandInfo, HistoryEntry, SlotData } from "../types";
+import type { BandInfo, HistoryEntry, NewsItem, SlotData } from "../types";
 import type { AdminSession } from "../services/admin";
 import { adminAction } from "../services/api";
 import RangeForm from "./RangeForm";
@@ -48,6 +48,18 @@ export default function AdminPanel({
   const [nextPasscode, setNextPasscode] = useState("");
   const [confirmPasscode, setConfirmPasscode] = useState("");
 
+  const [newsList, setNewsList] = useState<NewsItem[] | null>(null);
+  const [newsError, setNewsError] = useState("");
+  const [newsText, setNewsText] = useState("");
+  const [newsOfficial, setNewsOfficial] = useState(false);
+  const [newsImportant, setNewsImportant] = useState(false);
+  const [newsSitePasscode, setNewsSitePasscode] = useState("");
+  const [newsExpires, setNewsExpires] = useState("");
+  // 公式お知らせを消すときのサイト管理者パスコード（お知らせ id ごと）
+  const [newsDelPasscodes, setNewsDelPasscodes] = useState<
+    Record<string, string>
+  >({});
+
   const creds = { adminPasscode: admin.passcode, adminName: admin.name };
 
   // パネルを開いたときにバンド一覧と履歴を取りに行く（読み取り専用なので
@@ -80,9 +92,24 @@ export default function AdminPanel({
     }
   };
 
+  const loadNews = async () => {
+    setNewsError("");
+    try {
+      const res = await adminAction<{ op: string; news: NewsItem[] }>(
+        "listNews",
+        {},
+        creds
+      );
+      setNewsList(res.news ?? []);
+    } catch (e) {
+      setNewsError(e instanceof Error ? e.message : "お知らせを取得できませんでした");
+    }
+  };
+
   useEffect(() => {
     void loadBands();
     void loadHistory();
+    void loadNews();
     // 開いたときの1回だけ取得する（creds はその時点のものを使う）
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -152,6 +179,64 @@ export default function AdminPanel({
     }
   };
 
+  // お知らせの投稿。「サイト管理者」名義はサイト管理者パスコードで
+  // 照合される（共有パスコードとは別）。重要はサイト管理者名義のときだけ。
+  const postNews = async () => {
+    if (newsText.trim() === "") {
+      setError("お知らせの本文を入力してください");
+      return;
+    }
+    if (newsOfficial && newsSitePasscode === "") {
+      setError("サイト管理者パスコードを入力してください");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await onAction("addNews", {
+        text: newsText.trim(),
+        official: newsOfficial,
+        important: newsOfficial && newsImportant,
+        expiresAt: newsExpires,
+        siteAdminPasscode: newsOfficial ? newsSitePasscode : "",
+      });
+      setNewsText("");
+      setNewsImportant(false);
+      setNewsSitePasscode("");
+      setNewsExpires("");
+      setNotice("お知らせを投稿しました");
+      void loadNews();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "お知らせの投稿に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  // お知らせの削除。公式分はサイト管理者パスコードが必須（GAS 側でも照合）。
+  const deleteNews = async (item: NewsItem) => {
+    if (item.official && !newsDelPasscodes[item.id]) {
+      setError("公式のお知らせを消すにはサイト管理者パスコードが必要です");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await onAction("deleteNews", {
+        id: item.id,
+        siteAdminPasscode: item.official ? newsDelPasscodes[item.id] : "",
+      });
+      setNotice("お知らせを削除しました");
+      void loadNews();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "お知らせの削除に失敗しました");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="stage" onClick={onClose}>
       <div className="modal wide" onClick={(e) => e.stopPropagation()}>
@@ -159,7 +244,7 @@ export default function AdminPanel({
           ×
         </button>
         <h2>管理パネル</h2>
-        <div className="msub">毎週枠・バンド・パスコード・履歴の管理</div>
+        <div className="msub">毎週枠・バンド・パスコード・お知らせ・履歴の管理</div>
 
         <div className="sect">毎週枠</div>
         {WEEKDAYS.map((label, wd) => {
@@ -337,6 +422,118 @@ export default function AdminPanel({
         <div className="hint">
           変更すると、他の管理者にも新しいパスコードを伝える必要があります（代替わりなどに）
         </div>
+
+        <div className="sect">お知らせ</div>
+        <label className="f">本文（200字まで）</label>
+        <textarea
+          placeholder="お知らせの内容"
+          value={newsText}
+          maxLength={200}
+          rows={3}
+          onChange={(e) => setNewsText(e.target.value)}
+        />
+        <label className="f">名義</label>
+        <div className="checks">
+          <button
+            type="button"
+            className={"chk" + (!newsOfficial ? " on" : "")}
+            onClick={() => setNewsOfficial(false)}
+          >
+            {admin.name}（自分の名前）
+          </button>
+          <button
+            type="button"
+            className={"chk" + (newsOfficial ? " on" : "")}
+            onClick={() => setNewsOfficial(true)}
+          >
+            サイト管理者
+          </button>
+        </div>
+        {newsOfficial && (
+          <>
+            <label className="f">サイト管理者パスコード</label>
+            <input
+              type="password"
+              placeholder="共有パスコードとは別の、サイト管理者用パスコード"
+              value={newsSitePasscode}
+              onChange={(e) => setNewsSitePasscode(e.target.value)}
+            />
+            <label className="checkline">
+              <input
+                type="checkbox"
+                checked={newsImportant}
+                onChange={(e) => setNewsImportant(e.target.checked)}
+              />
+              重要（開いたときにポップアップで表示）
+            </label>
+          </>
+        )}
+        <label className="f">掲載期限（任意）</label>
+        <input
+          type="date"
+          value={newsExpires}
+          onChange={(e) => setNewsExpires(e.target.value)}
+        />
+        <div className="delactions">
+          <button className="smallbtn" disabled={busy} onClick={postNews}>
+            投稿する
+          </button>
+        </div>
+        <div className="hint">
+          期限を過ぎたお知らせは自動で表示されなくなります。重要なお知らせは期限・削除までお知らせ欄の先頭に固定されます
+        </div>
+
+        {newsError ? (
+          <div className="err">{newsError}</div>
+        ) : newsList === null ? (
+          <div className="hint">読み込み中…</div>
+        ) : newsList.length === 0 ? (
+          <div className="hint">お知らせはまだありません</div>
+        ) : (
+          <ul className="newsadminlist">
+            {newsList.map((n) => (
+              <li key={n.id} className="newsadminitem">
+                <div className="newshead">
+                  {n.important && <span className="newsbadge imp">重要</span>}
+                  {n.official && (
+                    <span className="newsbadge">サイト管理者</span>
+                  )}
+                  <span className="newsdate">{n.createdAt}</span>
+                  {!n.official && (
+                    <span className="newsauthor">{n.author}</span>
+                  )}
+                  {n.expiresAt && (
+                    <span className="newsexpires">{n.expiresAt} まで</span>
+                  )}
+                </div>
+                <div className="newstext">{n.text}</div>
+                <div className="delactions">
+                  {n.official && (
+                    <input
+                      type="password"
+                      className="newsdelpass"
+                      placeholder="サイト管理者パスコード"
+                      value={newsDelPasscodes[n.id] ?? ""}
+                      onChange={(e) =>
+                        setNewsDelPasscodes({
+                          ...newsDelPasscodes,
+                          [n.id]: e.target.value,
+                        })
+                      }
+                    />
+                  )}
+                  <button
+                    className="dangerbtn outline"
+                    disabled={busy}
+                    onClick={() => deleteNews(n)}
+                  >
+                    削除
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
 
         <div className="sect">履歴（最新100件）</div>
         {historyError ? (
