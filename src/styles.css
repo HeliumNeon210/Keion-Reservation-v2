@@ -8,7 +8,7 @@ body {
   color: #1d2129;
 }
 .wrap {
-  max-width: 920px;
+  max-width: 1280px;
   margin: 0 auto;
   padding: 18px 14px 30px;
 }
@@ -27,7 +27,7 @@ body {
   padding: 14px 4px;
 }
 .monthbar .m {
-  font-size: 21px;
+  font-size: 23px;
   white-space: nowrap;
   font-weight: bold;
   cursor: pointer;
@@ -78,7 +78,7 @@ table.cal {
   table-layout: fixed;
 }
 table.cal th {
-  font-size: 14px;
+  font-size: 15px;
   color: #666;
   padding: 10px 8px;
   text-align: left;
@@ -92,7 +92,7 @@ table.cal th.sat {
   color: #2f6db3;
 }
 table.cal td {
-  height: 124px;
+  height: 150px;
   vertical-align: top;
   padding: 7px;
   border-top: 1px solid #f0f0f0;
@@ -106,14 +106,14 @@ table.cal td.freeday {
 }
 .dnum {
   color: #5f6771;
-  font-size: 14px;
+  font-size: 15px;
 }
 .today {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
+  width: 30px;
+  height: 30px;
   background: #0ea5a5;
   color: #fff;
   border-radius: 50%;
@@ -121,7 +121,7 @@ table.cal td.freeday {
 }
 .ev {
   display: block;
-  font-size: 12.5px;
+  font-size: 13.5px;
   line-height: 1.35;
   border-radius: 6px;
   padding: 3px 6px;
@@ -502,4 +502,140 @@ select {
   padding: 8px 12px;
   border-radius: 10px;
   margin-top: 7px;
+}
+
+/* フッターと管理者モード */
+.footer {
+  text-align: right;
+  padding: 2px 6px 10px;
+}
+.adminlink {
+  background: none;
+  border: none;
+  color: #8a939c;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 6px 8px;
+}
+.adminbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.adminstate {
+  font-size: 13px;
+  font-weight: bold;
+  color: #066e6e;
+  margin-right: auto;
+}
+.smallbtn {
+  background: #0ea5a5;
+  color: #fff;
+  border: none;
+  border-radius: 999px;
+  padding: 9px 18px;
+  font-size: 14px;
+  font-weight: bold;
+  cursor: pointer;
+}
+.smallbtn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.dangerbtn.outline {
+  background: #fff;
+  color: #c0392b;
+  border: 1px solid #e3b7b0;
+}
+.modal.wide {
+  max-width: 680px;
+}
+.okmsg {
+  color: #178a4c;
+  font-size: 14px;
+  margin-top: 10px;
+}
+
+/* 管理パネル・管理者セクションの部品 */
+.adminrow {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.adminrow-label {
+  font-size: 14px;
+  font-weight: bold;
+  color: #1d2129;
+  margin: 12px 0 6px;
+  min-width: 56px;
+}
+.adminrow .adminrow-label {
+  margin: 4px 0 0;
+}
+.adminchips {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+.adminchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #eef0f2;
+  color: #333;
+  border-radius: 999px;
+  padding: 5px 8px 5px 12px;
+  font-size: 13.5px;
+}
+.adminchip.extra {
+  background: #fdf0dd;
+  color: #9a6206;
+}
+.chipx {
+  background: #fff;
+  border: 1px solid #ccc;
+  border-radius: 50%;
+  width: 20px;
+  height: 20px;
+  line-height: 1;
+  font-size: 13px;
+  color: #666;
+  cursor: pointer;
+  padding: 0;
+}
+.chipx:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.rangeform {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 14px;
+}
+.rangeform select {
+  width: auto;
+  padding: 9px 10px;
+  font-size: 14px;
+}
+.rangeto {
+  color: #62676e;
+  font-size: 14px;
+}
+.rangewrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.rangewrap > select {
+  width: auto;
+  padding: 9px 10px;
+  font-size: 14px;
+  margin-top: 8px;
 }
