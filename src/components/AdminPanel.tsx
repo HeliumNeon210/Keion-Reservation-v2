@@ -130,6 +130,7 @@ export default function AdminPanel({
 
   const [newsList, setNewsList] = useState<NewsItem[] | null>(null);
   const [newsError, setNewsError] = useState("");
+  const [newsTitle, setNewsTitle] = useState("");
   const [newsText, setNewsText] = useState("");
   const [newsOfficial, setNewsOfficial] = useState(false);
   const [newsImportant, setNewsImportant] = useState(false);
@@ -341,12 +342,14 @@ export default function AdminPanel({
     setNotice("");
     try {
       await onAction("addNews", {
+        title: newsTitle.trim(),
         text: newsText.trim(),
         official: newsOfficial,
         important: newsOfficial && newsImportant,
         expiresAt: newsExpires,
         siteAdminPasscode: newsOfficial ? newsSitePasscode : "",
       });
+      setNewsTitle("");
       setNewsText("");
       setNewsImportant(false);
       setNewsSitePasscode("");
@@ -596,6 +599,13 @@ export default function AdminPanel({
         </div>
 
         <div className="sect">お知らせ</div>
+        <label className="f">タイトル（任意・50字まで）</label>
+        <input
+          placeholder="タイトル（任意）"
+          value={newsTitle}
+          maxLength={50}
+          onChange={(e) => setNewsTitle(e.target.value)}
+        />
         <label className="f">本文（200字まで）</label>
         <textarea
           placeholder="お知らせの内容"
@@ -678,6 +688,7 @@ export default function AdminPanel({
                     <span className="newsexpires">{n.expiresAt} まで</span>
                   )}
                 </div>
+                {n.title && <div className="newstitle">{n.title}</div>}
                 <div className="newstext">{n.text}</div>
                 <div className="delactions">
                   {n.official && (

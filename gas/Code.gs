@@ -40,7 +40,7 @@
  *   blocked_slots   date, startTime               （その日だけ消す）
  *   bands           bandName, password, memberCount, createdAt
  *   history         timestamp, action, actor, detail
- *   news            id, createdAt, text, author, official, important, expiresAt
+ *   news            id, createdAt, text, author, official, important, expiresAt, title
  *                   （お知らせ。タブが無ければ初回アクセス時に自動で作る）
  *   feedback        id, createdAt, type, body, bandName, context, status
  *                   （要望・不具合報告。タブが無ければ初回利用時に自動作成する）
@@ -58,7 +58,7 @@ var SHEETS = {
   blocked_slots: ["date", "startTime"],
   bands: ["bandName", "password", "memberCount", "createdAt"],
   history: ["timestamp", "action", "actor", "detail"],
-  news: ["id", "createdAt", "text", "author", "official", "important", "expiresAt"],
+  news: ["id", "createdAt", "text", "author", "official", "important", "expiresAt", "title"],
   feedback: ["id", "createdAt", "type", "body", "bandName", "context", "status"],
 };
 // 元の依頼文の基本時間: 月(1)・火(2)・木(4) は16時台と17時台、金(5)は17時台
@@ -427,6 +427,29 @@ function authError_(message) {
 
 /* ================= お知らせ ================= */
 
+// news シートのヘッダー行に、SHEETS.news の列がすべて揃っているか確認し、
+// 足りない列名を行1の空き位置（既存ヘッダーの後ろ）に追加する。
+// readRows_ はシート実物のヘッダー行で列を対応付けるため、列が無いと
+// その項目（例: 後から追加した title）が読み取れない。title 追加以前に
+// 作られた既存シートでも、既存行のデータを壊さずに移行するための処理。
+function ensureNewsHeaders_(sh) {
+  var last = sh.getLastColumn();
+  var head =
+    last > 0
+      ? sh
+          .getRange(1, 1, 1, last)
+          .getValues()[0]
+          .map(function (v) {
+            return String(v);
+          })
+      : [];
+  var missing = SHEETS.news.filter(function (h) {
+    return head.indexOf(h) < 0;
+  });
+  if (!missing.length) return;
+  sh.getRange(1, head.length + 1, 1, missing.length).setValues([missing]);
+}
+
 // お知らせ1件をフロント向けの形にそろえる。
 // official / important はシート上で TRUE/FALSE の表示文字列になるため、
 // ここで真偽値に戻す。createdAt は投稿時に日本時間の文字列で保存してある。
@@ -439,6 +462,7 @@ function newsItem_(r) {
     official: String(r.official).toLowerCase() === "true",
     important: String(r.important).toLowerCase() === "true",
     expiresAt: normalizeDateString(r.expiresAt),
+    title: String(r.title || ""),
   };
 }
 
@@ -653,6 +677,8 @@ function admin_(req) {
         throw new Error("「重要」にできるのはサイト管理者のお知らせだけです");
       }
       if (official) checkSiteAdmin_(req.siteAdminPasscode, "news");
+      var title = String(req.title || "").trim();
+      if (title.length > 50) throw new Error("タイトルは50字以内にしてください");
       var expiresAt = "";
       if (req.expiresAt) {
         expiresAt = normalizeDateString(req.expiresAt);
@@ -669,6 +695,7 @@ function admin_(req) {
         official,
         important,
         expiresAt,
+        title,
       ]);
       result.newsId = newsId;
       break;
@@ -905,9 +932,10 @@ function sheet_(name) {
     // setup() をやり直さずに使えるよう、無ければここで作る（遅延作成）。
     sh = getSs().insertSheet(name);
     sh.appendRow(SHEETS[name]);
-    return sh;
   }
   if (!sh) throw new Error("シートがありません: " + name + "（setup() を実行してください）");
+  // 既存の news シートに後付けの列（title）が無い場合はヘッダーを補う。
+  if (name === "news") ensureNewsHeaders_(sh);
   return sh;
 }
 
