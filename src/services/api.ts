@@ -79,6 +79,7 @@ export async function fetchData(): Promise<ApiData> {
     official: n.official === true,
     important: n.important === true,
     expiresAt: String(n.expiresAt ?? ""),
+    title: String(n.title ?? ""),
   }));
   return { reservations, slotData, historyAlert: json.historyAlert ?? null, news };
 }
