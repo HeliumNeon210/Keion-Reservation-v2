@@ -111,7 +111,7 @@ export default function FeedbackModal({
               value={body}
               onChange={(e) => setBody(e.target.value)}
             />
-            <label className="f">バンド名・名前（任意）</label>
+            <label className="f">バンド名・名前・学年（任意）</label>
             <input
               type="text"
               placeholder="例：〇〇バンド／名前（2年）"
