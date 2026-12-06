@@ -3,9 +3,13 @@ import Calendar from "./components/Calendar";
 import DayModal from "./components/DayModal";
 import AdminLogin from "./components/AdminLogin";
 import AdminPanel from "./components/AdminPanel";
-import NewsSection from "./components/NewsSection";
+import NewsModal from "./components/NewsModal";
 import NewsPopup from "./components/NewsPopup";
-import { loadSeenNewsIds, markNewsSeen } from "./services/newsSeen";
+import {
+  loadSeenNewsIds,
+  markNewsSeen,
+  markNewsSeenMany,
+} from "./services/newsSeen";
 import FeedbackModal from "./components/FeedbackModal";
 import type { ApiData, FeedbackContext } from "./types";
 import HelpModal from "./components/HelpModal";
@@ -54,8 +58,10 @@ export default function App() {
   );
   const [showAdminLogin, setShowAdminLogin] = useState(false);
   const [showAdminPanel, setShowAdminPanel] = useState(false);
-  // 重要なお知らせのポップアップ確認済み id（この端末の localStorage）
+  // お知らせの既読 id（この端末の localStorage）。ポップアップ判定と
+  // ベルボタンの新着ドット判定に使う
   const [seenNews, setSeenNews] = useState<string[]>(() => loadSeenNewsIds());
+  const [showNews, setShowNews] = useState(false);
   // 要望・報告フォーム。エラー報告から開くときは文脈を持たせる。
   const [showFeedback, setShowFeedback] = useState(false);
   const [feedbackContext, setFeedbackContext] =
@@ -184,8 +190,8 @@ export default function App() {
   };
 
   // 未確認の重要なお知らせがあれば、一番新しいものをポップアップで出す。
-  // ポップアップは「最初に目に入れる」ためだけのもので、閉じても
-  // お知らせ欄に固定表示され、いつでも読み返せる。
+  // ポップアップは「最初に目に入れる」ためだけのもので、確認した後も
+  // お知らせ一覧（ベルボタン）からいつでも読み返せる。
   const popupNews = useMemo(() => {
     if (!data) return null;
     return (
@@ -197,6 +203,21 @@ export default function App() {
     if (!popupNews) return;
     markNewsSeen(popupNews.id);
     setSeenNews(loadSeenNewsIds());
+  };
+
+  // この端末でまだ見ていないお知らせがあるか（ベルボタンの新着ドット用）
+  const hasUnseenNews = useMemo(() => {
+    if (!data) return false;
+    return data.news.some((n) => !seenNews.includes(n.id));
+  }, [data, seenNews]);
+
+  // お知らせ一覧を開く。開いた時点で全件を既読にし、新着ドットを消す
+  const openNews = () => {
+    if (data) {
+      markNewsSeenMany(data.news.map((n) => n.id));
+      setSeenNews(loadSeenNewsIds());
+    }
+    setShowNews(true);
   };
 
   // 管理者としての予約削除（バンドのパスワード不要、履歴には管理者名が残る）
@@ -214,7 +235,6 @@ export default function App() {
   return (
     <div className="wrap">
       <div className="card">
-        {data && <NewsSection news={data.news} />}
         <div className="monthbar">
           <div className="navgroup">
             <button className="todaybtn" onClick={() => setStart(startOfWeek(today))}>
@@ -241,6 +261,28 @@ export default function App() {
             />
           </div>
           <div className="navspacer">
+            <button
+              className="bellbtn"
+              onClick={openNews}
+              aria-label="お知らせ"
+              title="お知らせ"
+            >
+              <svg
+                viewBox="0 0 24 24"
+                width="18"
+                height="18"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+              </svg>
+              {hasUnseenNews && <span className="belldot" />}
+            </button>
             <button
               className="helpbtn"
               onClick={() => setShowHelp(true)}
@@ -396,6 +438,9 @@ export default function App() {
         />
       )}
 
+      {showNews && (
+        <NewsModal news={data?.news ?? []} onClose={() => setShowNews(false)} />
+      )}
       {popupNews && <NewsPopup item={popupNews} onConfirm={confirmNews} />}
       {showTheme && (
         <ThemeModal
