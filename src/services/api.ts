@@ -1,4 +1,5 @@
 import type { ApiData, HistoryAlert, NewsItem, Reservation, SlotData } from "../types";
+import type { AdminRole } from "./admin";
 
 // GAS WebアプリのURL（テスト環境）。本番切り替え時はここを差し替える。
 export const GAS_URL =
@@ -158,6 +159,7 @@ export function submitFeedback(params: {
 //   listFeedback      → { op, feedback: FeedbackEntry[] }
 //   setFeedbackStatus { id, status }
 //   deleteFeedback    { id }
+//   verifyLogin       → { op, role } ログイン照合（下記の verifyAdminLogin）
 // 範囲指定は GAS 側で1時間単位の枠に分割される。
 export function adminAction<T = { op: string }>(
   op: string,
@@ -171,4 +173,19 @@ export function adminAction<T = { op: string }>(
     adminName: admin.adminName,
     ...params,
   });
+}
+
+// 管理者ログインの照合。入力したパスコードが管理者用かサイト管理者用かを
+// GAS 側で照合し、役割（role）を返す。どちらにも一致しなければ
+// GAS 側がエラーを返すので、間違ったパスコードでは入室できない。
+// 失敗が続くと GAS 側の総当たり対策で応答が遅延することがある。
+export function verifyAdminLogin(params: {
+  passcode: string;
+  name: string;
+}): Promise<{ op: string; role: AdminRole }> {
+  return adminAction<{ op: string; role: AdminRole }>(
+    "verifyLogin",
+    {},
+    { adminPasscode: params.passcode, adminName: params.name }
+  );
 }
