@@ -672,10 +672,6 @@ function admin_(req) {
       if (text.length > 200) throw new Error("お知らせは200字以内にしてください");
       var official = req.official === true || String(req.official) === "true";
       var important = req.important === true || String(req.important) === "true";
-      // 「重要」はアップデート等の公式告知のためのもので、サイト管理者だけが出せる
-      if (important && !official) {
-        throw new Error("「重要」にできるのはサイト管理者のお知らせだけです");
-      }
       if (official) checkSiteAdmin_(req.siteAdminPasscode, "news");
       var title = String(req.title || "").trim();
       if (title.length > 50) throw new Error("タイトルは50字以内にしてください");
