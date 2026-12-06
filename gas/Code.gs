@@ -624,9 +624,9 @@ function verifyAdminLogin_(req) {
 //     addNews {text, official, important, expiresAt, siteAdminPasscode} … お知らせ投稿
 //     deleteNews {id, siteAdminPasscode} … お知らせ削除（公式分はサイト管理者パスコード必須）
 //     listNews … お知らせ全件（期限切れ含む）を新しい順で返す
-//     listFeedback … 要望・報告の最新100件を新しい順で返す
-//     setFeedbackStatus {id, status} … 要望・報告の対応状況を切り替える
-//     deleteFeedback {id} … 要望・報告を削除する
+//     listFeedback … 要望・報告の最新100件を新しい順で返す（サイト管理者専用）
+//     setFeedbackStatus {id, status} … 要望・報告の対応状況を切り替える（サイト管理者専用）
+//     deleteFeedback {id} … 要望・報告を削除する（サイト管理者専用）
 //     verifyLogin … ログイン照合。パスコードがどちらのものかで役割
 //       （"admin" / "siteAdmin"）を返す。admin_ の冒頭で分岐し、
 //       通常の管理者照合は通さない
@@ -640,6 +640,14 @@ function admin_(req) {
     return { op: op, role: login.role };
   }
   checkAdmin_(req.adminPasscode, "admin:" + String(op || ""));
+  // 要望・報告の閲覧・対応・削除はサイト管理者専用。上の checkAdmin_ で
+  // どちらかのパスコードであることは確認済みなので、ログイン時の役割判定と
+  // 同じ passcodeMatches_ でサイト管理者パスコードかどうかだけを判定する。
+  if (op === "listFeedback" || op === "setFeedbackStatus" || op === "deleteFeedback") {
+    if (!passcodeMatches_("SITE_ADMIN_PASSCODE", req.adminPasscode)) {
+      throw new Error("この操作はサイト管理者専用です");
+    }
+  }
   var actor = "管理者:" + String(req.adminName || "");
   var result = { op: op };
 
