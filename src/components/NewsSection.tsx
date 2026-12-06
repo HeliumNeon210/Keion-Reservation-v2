@@ -46,22 +46,3 @@ export function NewsRow({ item }: { item: NewsItem }) {
     </div>
   );
 }
-
-// カレンダーの上のお知らせ欄。
-// 重要なお知らせは先頭に固定表示し、最新3件の枠数には数えない
-// （期限切れ・削除されるまでずっと残る）。通常のお知らせは最新3件まで。
-export default function NewsSection({ news }: { news: NewsItem[] }) {
-  if (news.length === 0) return null;
-  const important = news.filter((n) => n.important);
-  const regular = news.filter((n) => !n.important).slice(0, 3);
-  const shown = [...important, ...regular];
-  if (shown.length === 0) return null;
-  return (
-    <div className="newsbox" aria-label="お知らせ">
-      <div className="newsbox-title">お知らせ</div>
-      {shown.map((n) => (
-        <NewsRow key={n.id} item={n} />
-      ))}
-    </div>
-  );
-}
