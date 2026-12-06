@@ -34,9 +34,12 @@ export function NewsRow({ item }: { item: NewsItem }) {
     >
       <div className="newshead">
         {item.important && <span className="newsbadge imp">重要</span>}
-        {item.official && <span className="newsbadge">サイト管理者</span>}
-        <span className="newsdate">{fmtDate(item.createdAt)}</span>
-        {!item.official && <span className="newsauthor">{item.author}</span>}
+        {/* 投稿者と日付は小さく薄い文字で並べる（ポップアップ側と形式を揃える）。
+            「サイト管理者」バッジは投稿者名で分かるため一覧では付けない。
+            公式かどうかは行の背景色（.official）で区別される。 */}
+        <span className="newsmeta">
+          {item.author} {fmtDate(item.createdAt)}
+        </span>
       </div>
       {item.title && <div className="newstitle">{item.title}</div>}
       <NewsText text={item.text} />
