@@ -59,7 +59,7 @@ export default function HelpModal({ onClose }: Props) {
         <div className="sect">お知らせについて</div>
         <ul className="helplist">
           <li>
-            サイト管理者からの重要なお知らせは、サイトを開いたときに表示されます
+            重要なお知らせは、サイトを開いたときに表示されます
           </li>
           <li>閉じた後も、カレンダーの上のお知らせ欄で見返せます</li>
         </ul>
