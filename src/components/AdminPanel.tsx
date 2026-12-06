@@ -241,7 +241,8 @@ export default function AdminPanel({
     void loadBands();
     void loadHistory();
     void loadNews();
-    void loadFeedback();
+    // 要望・報告はサイト管理者専用（GAS 側でも弾く）ので、管理者ロールでは取りに行かない
+    if (isSiteAdmin) void loadFeedback();
     // 開いたときの1回だけ取得する（creds はその時点のものを使う）
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -787,80 +788,84 @@ export default function AdminPanel({
           </ul>
         )}
 
-        <div className="sect">要望・報告（最新100件）</div>
-        {feedbackError ? (
-          <div className="err">{feedbackError}</div>
-        ) : feedback === null ? (
-          <div className="hint">読み込み中…</div>
-        ) : feedback.length === 0 ? (
-          <div className="hint">要望・報告はまだありません</div>
-        ) : (
-          <ul className="historylist">
-            {feedback.map((f) => (
-              <li key={f.id} className="historyitem">
-                <div className="historyhead">
-                  <span className="historytime">{f.createdAt}</span>
-                  <span className="historyaction">{f.type}</span>
-                  <span
-                    className={
-                      "fbstatus" + (f.status === "対応済み" ? " done" : "")
-                    }
-                  >
-                    {f.status}
-                  </span>
-                  {f.bandName && (
-                    <span className="historyactor">
-                      バンド名・名前・学年：{f.bandName}
-                    </span>
-                  )}
-                </div>
-                <div className="fbbody">{f.body}</div>
-                {f.context && (
-                  <div className="historydetail">
-                    {contextSummary(f.context)}
-                  </div>
-                )}
-                <div className="delactions">
-                  <button
-                    className="smallbtn"
-                    disabled={busy}
-                    onClick={() => setFeedbackStatus(f)}
-                  >
-                    {f.status === "対応済み"
-                      ? "未対応に戻す"
-                      : "対応済みにする"}
-                  </button>
-                  {confirmDeleteFeedback === f.id ? (
-                    <>
-                      <span className="deltext">この報告を削除しますか？</span>
-                      <button
-                        className="dangerbtn"
-                        disabled={busy}
-                        onClick={() => deleteFeedbackItem(f)}
+        {isSiteAdmin && (
+          <>
+            <div className="sect">要望・報告（最新100件）</div>
+            {feedbackError ? (
+              <div className="err">{feedbackError}</div>
+            ) : feedback === null ? (
+              <div className="hint">読み込み中…</div>
+            ) : feedback.length === 0 ? (
+              <div className="hint">要望・報告はまだありません</div>
+            ) : (
+              <ul className="historylist">
+                {feedback.map((f) => (
+                  <li key={f.id} className="historyitem">
+                    <div className="historyhead">
+                      <span className="historytime">{f.createdAt}</span>
+                      <span className="historyaction">{f.type}</span>
+                      <span
+                        className={
+                          "fbstatus" + (f.status === "対応済み" ? " done" : "")
+                        }
                       >
-                        削除する
-                      </button>
+                        {f.status}
+                      </span>
+                      {f.bandName && (
+                        <span className="historyactor">
+                          バンド名・名前・学年：{f.bandName}
+                        </span>
+                      )}
+                    </div>
+                    <div className="fbbody">{f.body}</div>
+                    {f.context && (
+                      <div className="historydetail">
+                        {contextSummary(f.context)}
+                      </div>
+                    )}
+                    <div className="delactions">
                       <button
-                        className="cancelbtn"
+                        className="smallbtn"
                         disabled={busy}
-                        onClick={() => setConfirmDeleteFeedback("")}
+                        onClick={() => setFeedbackStatus(f)}
                       >
-                        やめる
+                        {f.status === "対応済み"
+                          ? "未対応に戻す"
+                          : "対応済みにする"}
                       </button>
-                    </>
-                  ) : (
-                    <button
-                      className="dangerbtn outline"
-                      disabled={busy}
-                      onClick={() => setConfirmDeleteFeedback(f.id)}
-                    >
-                      削除
-                    </button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+                      {confirmDeleteFeedback === f.id ? (
+                        <>
+                          <span className="deltext">この報告を削除しますか？</span>
+                          <button
+                            className="dangerbtn"
+                            disabled={busy}
+                            onClick={() => deleteFeedbackItem(f)}
+                          >
+                            削除する
+                          </button>
+                          <button
+                            className="cancelbtn"
+                            disabled={busy}
+                            onClick={() => setConfirmDeleteFeedback("")}
+                          >
+                            やめる
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          className="dangerbtn outline"
+                          disabled={busy}
+                          onClick={() => setConfirmDeleteFeedback(f.id)}
+                        >
+                          削除
+                        </button>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
 
         {notice && <div className="okmsg">{notice}</div>}
