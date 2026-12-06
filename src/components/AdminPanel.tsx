@@ -810,7 +810,7 @@ export default function AdminPanel({
                   </span>
                   {f.bandName && (
                     <span className="historyactor">
-                      バンド名・名前：{f.bandName}
+                      バンド名・名前・学年：{f.bandName}
                     </span>
                   )}
                 </div>
