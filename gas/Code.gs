@@ -563,7 +563,8 @@ function checkAdmin_(passcode, context) {
   if (!expected) throw new Error("管理者パスコードが未設定です（スクリプトプロパティ ADMIN_PASSCODE）");
   var key = authFailKey_("admin", "");
   applyAuthDelay_(key);
-  if (String(passcode) !== expected) {
+  // サイト管理者は管理者の上位互換なので、サイト管理者パスコードでも通す
+  if (String(passcode) !== expected && !passcodeMatches_("SITE_ADMIN_PASSCODE", passcode)) {
     noteAuthFailure_(key);
     logAuthFailure_("管理者", context);
     throw authError_("管理者パスコードが違います");
