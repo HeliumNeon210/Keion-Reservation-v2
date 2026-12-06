@@ -1,7 +1,7 @@
 import type { NewsItem } from "../types";
 
 // "2026/12/06 05:12:33" → "12/6"
-function fmtDate(createdAt: string): string {
+export function fmtDate(createdAt: string): string {
   const m = createdAt.match(/\d{4}\/(\d{1,2})\/(\d{1,2})/);
   if (m) return `${Number(m[1])}/${Number(m[2])}`;
   return createdAt.slice(0, 10);
@@ -22,6 +22,7 @@ export function NewsRow({ item }: { item: NewsItem }) {
         <span className="newsdate">{fmtDate(item.createdAt)}</span>
         {!item.official && <span className="newsauthor">{item.author}</span>}
       </div>
+      {item.title && <div className="newstitle">{item.title}</div>}
       <div className="newstext">{item.text}</div>
     </div>
   );
