@@ -908,6 +908,9 @@ table.bandtable th {
 .newsbadge.imp {
   background: #c0392b;
 }
+.newsmeta {
+  color: #62676e;
+}
 .newsdate {
   color: #62676e;
 }
@@ -918,10 +921,10 @@ table.bandtable th {
   color: #9a6206;
 }
 .newstitle {
-  font-size: 15px;
+  font-size: 16.5px;
   font-weight: bold;
   color: #1d2129;
-  margin-top: 4px;
+  margin-top: 5px;
 }
 .newstext {
   font-size: 14.5px;
