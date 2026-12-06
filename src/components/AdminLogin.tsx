@@ -4,8 +4,8 @@ import { verifyAdminLogin } from "../services/api";
 
 // 管理画面に入るための入力モーダル。
 // パスコードはこの場で GAS 側に照合し、どちらのパスコードに一致したかで
-// 役割が決まる（管理者パスコード → 管理者、サイト管理者パスコード →
-// サイト管理者）。どちらにも一致しなければエラーになり、入室できない。
+// 役割が決まる（管理者パスコード → 管理者、サイト運営者パスコード →
+// サイト運営者）。どちらにも一致しなければエラーになり、入室できない。
 // 名前は操作履歴に残すための自己申告。
 // 照合に失敗が続くと GAS 側の総当たり対策で応答が遅れることがあるため、
 // 照合中は処理中表示を出す。
@@ -51,7 +51,7 @@ export default function AdminLogin({ onEnter, onClose }: Props) {
         <label className="f">パスコード</label>
         <input
           type="password"
-          placeholder="管理者またはサイト管理者のパスコード"
+          placeholder="管理者またはサイト運営者のパスコード"
           value={passcode}
           disabled={busy}
           onChange={(e) => setPasscode(e.target.value)}
@@ -65,7 +65,7 @@ export default function AdminLogin({ onEnter, onClose }: Props) {
           onChange={(e) => setName(e.target.value)}
         />
         <div className="hint">
-          パスコードはこの場で確認します。サイト管理者パスコードで入ると、サイト管理者として扱われます
+          パスコードはこの場で確認します。サイト運営者パスコードで入ると、サイト運営者として扱われます
         </div>
         {error && <div className="err">{error}</div>}
         <button className="submit" onClick={submit} disabled={busy}>
