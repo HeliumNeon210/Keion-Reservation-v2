@@ -609,13 +609,18 @@ textarea {
 .footer .adminbar {
   flex: 1;
 }
-.adminlink {
+.adminlink,
+.themelink {
   background: none;
   border: none;
   color: #8a939c;
   font-size: 12px;
   cursor: pointer;
   padding: 6px 8px;
+}
+.adminlink:hover,
+.themelink:hover {
+  color: var(--accent-dark);
 }
 .adminbar {
   display: flex;
@@ -1029,14 +1034,10 @@ table.bandtable th {
   white-space: pre-wrap;
   word-break: break-word;
 }
-/* テーマ切り替え（端末ごとの設定） */
+/* テーマ切り替え（端末ごとの設定）
+   文字スタイルは .adminlink と共通（上の .adminlink, .themelink ルール）。
+   ここでは現在のテーマ色ドットを並べるための flex 指定だけを持つ。 */
 .themelink {
-  background: none;
-  border: none;
-  color: #8a939c;
-  font-size: 12px;
-  cursor: pointer;
-  padding: 6px 8px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1053,28 +1054,47 @@ table.bandtable th {
 }
 .themepanel {
   display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   margin-top: 18px;
 }
 .themeopt {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
+  width: 100%;
   background: #fff;
-  border: 2px solid #e3e3e3;
-  border-radius: 999px;
-  padding: 9px 16px 9px 10px;
-  font-size: 14px;
+  border: 1.5px solid #e3e3e3;
+  border-radius: 14px;
+  padding: 10px 14px;
+  font-size: 14.5px;
   color: #1d2129;
   cursor: pointer;
+  text-align: left;
+  transition: border-color 0.15s, background 0.15s;
+}
+.themeopt:hover {
+  border-color: var(--accent-line);
+  background: var(--accent-soft);
 }
 .themeopt.on {
   border-color: var(--accent);
+  background: var(--accent-light);
   font-weight: bold;
 }
 .themeswatch {
-  width: 22px;
-  height: 22px;
+  width: 26px;
+  height: 26px;
   border-radius: 50%;
+  flex: none;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12);
+}
+.themename {
+  flex: 1;
+}
+.themecheck {
+  color: var(--accent-dark);
+  font-size: 16px;
+  font-weight: bold;
+  flex: none;
 }
