@@ -327,7 +327,7 @@ export default function AdminPanel({
   };
 
   // お知らせの投稿。「サイト管理者」名義はサイト管理者パスコードで
-  // 照合される（共有パスコードとは別）。重要はサイト管理者名義のときだけ。
+  // 照合される（共有パスコードとは別）。
   const postNews = async () => {
     if (newsText.trim() === "") {
       setError("お知らせの本文を入力してください");
@@ -345,7 +345,7 @@ export default function AdminPanel({
         title: newsTitle.trim(),
         text: newsText.trim(),
         official: newsOfficial,
-        important: newsOfficial && newsImportant,
+        important: newsImportant,
         expiresAt: newsExpires,
         siteAdminPasscode: newsOfficial ? newsSitePasscode : "",
       });
@@ -640,16 +640,16 @@ export default function AdminPanel({
               value={newsSitePasscode}
               onChange={(e) => setNewsSitePasscode(e.target.value)}
             />
-            <label className="checkline">
-              <input
-                type="checkbox"
-                checked={newsImportant}
-                onChange={(e) => setNewsImportant(e.target.checked)}
-              />
-              重要（開いたときにポップアップで表示）
-            </label>
           </>
         )}
+        <label className="checkline">
+          <input
+            type="checkbox"
+            checked={newsImportant}
+            onChange={(e) => setNewsImportant(e.target.checked)}
+          />
+          重要（開いたときにポップアップで表示）
+        </label>
         <label className="f">掲載期限（任意）</label>
         <input
           type="date"
