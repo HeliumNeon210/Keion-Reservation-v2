@@ -169,8 +169,8 @@ export default function App() {
 
   // パスコード変更が成功したら、保持しているセッションも新しい
   // パスコードに差し替える（以降の操作が古いパスコードで失敗しないように）。
-  // ただしサイト管理者で入っている場合、セッションのパスコードは
-  // サイト管理者パスコードなので、管理者パスコードの変更では差し替えない。
+  // ただしサイト運営者で入っている場合、セッションのパスコードは
+  // サイト運営者パスコードなので、管理者パスコードの変更では差し替えない。
   const updatePasscode = (newPasscode: string) => {
     if (!admin) return;
     if (admin.role !== "admin") return;
@@ -353,7 +353,7 @@ export default function App() {
             <span className="adminstate">
               管理画面：{admin.name}
               {admin.role === "siteAdmin" && (
-                <span className="siteadminbadge">サイト管理者</span>
+                <span className="siteadminbadge">サイト運営者</span>
               )}
             </span>
             <button
