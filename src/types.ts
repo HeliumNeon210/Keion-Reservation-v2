@@ -42,6 +42,7 @@ export interface NewsItem {
   official: boolean; // サイト管理者名義（サイト管理者パスコードで照合済み）
   important: boolean; // 重要（ポップアップ表示＋お知らせ欄の先頭に固定）
   expiresAt: string; // 掲載期限 (YYYY-MM-DD)。空文字なら無期限
+  title: string; // 任意のタイトル。空文字なら未設定（ポップアップ見出しは既定文言）
 }
 
 // 画面が扱うデータ一式
