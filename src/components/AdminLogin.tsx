@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { AdminSession } from "../services/admin";
 import { verifyAdminLogin } from "../services/api";
 
-// 管理者モードに入るための入力モーダル。
+// 管理画面に入るための入力モーダル。
 // パスコードはこの場で GAS 側に照合し、どちらのパスコードに一致したかで
 // 役割が決まる（管理者パスコード → 管理者、サイト管理者パスコード →
 // サイト管理者）。どちらにも一致しなければエラーになり、入室できない。
@@ -45,7 +45,7 @@ export default function AdminLogin({ onEnter, onClose }: Props) {
         <button className="x" onClick={onClose} aria-label="閉じる">
           ×
         </button>
-        <h2>管理者モード</h2>
+        <h2>管理画面</h2>
         <div className="msub">枠の管理やバンドの管理ができます</div>
 
         <label className="f">パスコード</label>
@@ -69,7 +69,7 @@ export default function AdminLogin({ onEnter, onClose }: Props) {
         </div>
         {error && <div className="err">{error}</div>}
         <button className="submit" onClick={submit} disabled={busy}>
-          {busy ? "確認中…" : "管理者モードに入る"}
+          {busy ? "確認中…" : "管理画面に入る"}
         </button>
       </div>
     </div>
