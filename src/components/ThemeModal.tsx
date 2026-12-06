@@ -23,12 +23,18 @@ export default function ThemeModal({ current, onSelect, onClose }: Props) {
               key={t.id}
               className={t.id === current ? "themeopt on" : "themeopt"}
               onClick={() => onSelect(t.id)}
+              aria-pressed={t.id === current}
             >
               <span
                 className="themeswatch"
                 style={{ background: t.accent }}
               />
-              {t.name}
+              <span className="themename">{t.name}</span>
+              {t.id === current && (
+                <span className="themecheck" aria-hidden="true">
+                  ✓
+                </span>
+              )}
             </button>
           ))}
         </div>
