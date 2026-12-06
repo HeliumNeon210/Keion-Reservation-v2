@@ -38,8 +38,8 @@ export interface NewsItem {
   id: string;
   createdAt: string; // 投稿日時（日本時間の文字列 "yyyy/MM/dd HH:mm:ss"）
   text: string;
-  author: string; // 投稿した管理者の名前。公式なら「サイト管理者」
-  official: boolean; // サイト管理者名義（サイト管理者パスコードで照合済み）
+  author: string; // 投稿した管理者の名前。公式なら「サイト運営者」
+  official: boolean; // サイト運営者名義（サイト運営者パスコードで照合済み）
   important: boolean; // 重要（ポップアップ表示＋お知らせ一覧の先頭に固定）
   expiresAt: string; // 掲載期限 (YYYY-MM-DD)。空文字なら無期限
   title: string; // 任意のタイトル。空文字なら未設定（ポップアップ見出しは既定文言）

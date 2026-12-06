@@ -135,15 +135,15 @@ export default function AdminPanel({
   const [newsOfficial, setNewsOfficial] = useState(false);
   const [newsImportant, setNewsImportant] = useState(false);
   const [newsExpires, setNewsExpires] = useState("");
-  // 公式お知らせを消すときのサイト管理者パスコード（お知らせ id ごと）。
-  // サイト管理者として入っている場合は入力欄を出さず、セッションの
+  // 公式お知らせを消すときのサイト運営者パスコード（お知らせ id ごと）。
+  // サイト運営者として入っている場合は入力欄を出さず、セッションの
   // パスコードを使うので、この state は管理者ロールでのみ使う。
   const [newsDelPasscodes, setNewsDelPasscodes] = useState<
     Record<string, string>
   >({});
 
   const creds = { adminPasscode: admin.passcode, adminName: admin.name };
-  // ログイン時に決まった役割。サイト管理者は管理者の上位互換。
+  // ログイン時に決まった役割。サイト運営者は管理者の上位互換。
   const isSiteAdmin = admin.role === "siteAdmin";
 
   // パネルを開いたときにバンド一覧と履歴を取りに行く（読み取り専用なので
@@ -241,7 +241,7 @@ export default function AdminPanel({
     void loadBands();
     void loadHistory();
     void loadNews();
-    // 要望・報告はサイト管理者専用（GAS 側でも弾く）ので、管理者ロールでは取りに行かない
+    // 要望・報告はサイト運営者専用（GAS 側でも弾く）ので、管理者ロールでは取りに行かない
     if (isSiteAdmin) void loadFeedback();
     // 開いたときの1回だけ取得する（creds はその時点のものを使う）
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -330,10 +330,10 @@ export default function AdminPanel({
     }
   };
 
-  // お知らせの投稿。「サイト管理者」名義は、サイト管理者として
+  // お知らせの投稿。「サイト運営者」名義は、サイト運営者として
   // ログインしているときだけ選べる（役割はログイン時にパスコードで決定）。
-  // GAS 側では従来どおりサイト管理者パスコードの照合が必須なので、
-  // セッションのパスコード（＝サイト管理者パスコード）を一緒に送る。
+  // GAS 側では従来どおりサイト運営者パスコードの照合が必須なので、
+  // セッションのパスコード（＝サイト運営者パスコード）を一緒に送る。
   const postNews = async () => {
     if (newsText.trim() === "") {
       setError("お知らせの本文を入力してください");
@@ -364,12 +364,12 @@ export default function AdminPanel({
     }
   };
 
-  // お知らせの削除。公式分はサイト管理者パスコードが必須（GAS 側でも照合）。
-  // サイト管理者として入っている場合はセッションのパスコードを使い、
+  // お知らせの削除。公式分はサイト運営者パスコードが必須（GAS 側でも照合）。
+  // サイト運営者として入っている場合はセッションのパスコードを使い、
   // 入力は求めない。管理者ロールの場合は従来どおり入力欄で照合する。
   const deleteNews = async (item: NewsItem) => {
     if (item.official && !isSiteAdmin && !newsDelPasscodes[item.id]) {
-      setError("公式のお知らせを消すにはサイト管理者パスコードが必要です");
+      setError("公式のお知らせを消すにはサイト運営者パスコードが必要です");
       return;
     }
     setBusy(true);
@@ -402,7 +402,7 @@ export default function AdminPanel({
         <h2>
           管理パネル
           {isSiteAdmin && (
-            <span className="siteadminbadge">サイト管理者</span>
+            <span className="siteadminbadge">サイト運営者</span>
           )}
         </h2>
         <div className="msub">毎週枠・バンド・パスコード・お知らせ・履歴・要望の管理</div>
@@ -413,7 +413,7 @@ export default function AdminPanel({
               履歴に記録できなかった操作があります
             </div>
             <div className="alertguide">
-              操作自体はできていますが、記録の保存に失敗しています。この警告はここでは直せないので、そのままにしてサイト管理者に伝えてください
+              操作自体はできていますが、記録の保存に失敗しています。この警告はここでは直せないので、そのままにしてサイト運営者に伝えてください
             </div>
             <div className="alertdetail">
               最終失敗：{alert.at}（{alert.action} / {alert.actor}）
@@ -641,13 +641,13 @@ export default function AdminPanel({
               className={"chk" + (newsOfficial ? " on" : "")}
               onClick={() => setNewsOfficial(true)}
             >
-              サイト管理者
+              サイト運営者
             </button>
           )}
         </div>
         {isSiteAdmin && (
           <div className="hint">
-            サイト管理者として入っているので、「サイト管理者」名義でも投稿できます（パスコードの再入力は不要です）
+            サイト運営者として入っているので、「サイト運営者」名義でも投稿できます（パスコードの再入力は不要です）
           </div>
         )}
         <label className="checkline">
@@ -686,7 +686,7 @@ export default function AdminPanel({
                 <div className="newshead">
                   {n.important && <span className="newsbadge imp">重要</span>}
                   {n.official && (
-                    <span className="newsbadge">サイト管理者</span>
+                    <span className="newsbadge">サイト運営者</span>
                   )}
                   <span className="newsdate">{n.createdAt}</span>
                   {!n.official && (
@@ -703,7 +703,7 @@ export default function AdminPanel({
                     <input
                       type="password"
                       className="newsdelpass"
-                      placeholder="サイト管理者パスコード"
+                      placeholder="サイト運営者パスコード"
                       value={newsDelPasscodes[n.id] ?? ""}
                       onChange={(e) =>
                         setNewsDelPasscodes({

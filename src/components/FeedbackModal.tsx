@@ -62,7 +62,7 @@ export default function FeedbackModal({
           ×
         </button>
         <h2>要望・不具合報告</h2>
-        <div className="msub">サイト管理者へ送られます</div>
+        <div className="msub">サイト運営者へ送られます</div>
 
         {sent ? (
           <>

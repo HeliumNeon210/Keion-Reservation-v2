@@ -484,21 +484,21 @@ function listActiveNews_() {
   });
 }
 
-// サイト管理者パスコードの照合。共有の管理者パスコードとは別に、
-// スクリプトプロパティ SITE_ADMIN_PASSCODE で持つ（サイト管理者だけが知る）。
-// 「サイト管理者」名義の投稿・削除にだけ要求する。総当たり対策として
+// サイト運営者パスコードの照合。共有の管理者パスコードとは別に、
+// スクリプトプロパティ SITE_ADMIN_PASSCODE で持つ（サイト運営者だけが知る）。
+// 「サイト運営者」名義の投稿・削除にだけ要求する。総当たり対策として
 // 遅延式カウント（キー: siteAdmin）と authFailed の履歴記録の対象にする。
 function checkSiteAdmin_(passcode, context) {
   var expected = PropertiesService.getScriptProperties().getProperty("SITE_ADMIN_PASSCODE");
   if (!expected) {
-    throw new Error("サイト管理者パスコードが未設定です（スクリプトプロパティ SITE_ADMIN_PASSCODE）");
+    throw new Error("サイト運営者パスコードが未設定です（スクリプトプロパティ SITE_ADMIN_PASSCODE）");
   }
   var key = authFailKey_("siteAdmin", "");
   applyAuthDelay_(key);
   if (String(passcode || "") !== expected) {
     noteAuthFailure_(key);
-    logAuthFailure_("サイト管理者", context);
-    throw authError_("サイト管理者パスコードが違います");
+    logAuthFailure_("サイト運営者", context);
+    throw authError_("サイト運営者パスコードが違います");
   }
   clearAuthFailures_(key);
 }
@@ -563,7 +563,7 @@ function checkAdmin_(passcode, context) {
   if (!expected) throw new Error("管理者パスコードが未設定です（スクリプトプロパティ ADMIN_PASSCODE）");
   var key = authFailKey_("admin", "");
   applyAuthDelay_(key);
-  // サイト管理者は管理者の上位互換なので、サイト管理者パスコードでも通す
+  // サイト運営者は管理者の上位互換なので、サイト運営者パスコードでも通す
   if (String(passcode) !== expected && !passcodeMatches_("SITE_ADMIN_PASSCODE", passcode)) {
     noteAuthFailure_(key);
     logAuthFailure_("管理者", context);
@@ -582,7 +582,7 @@ function passcodeMatches_(propName, passcode) {
 
 // 管理者ログインの照合。入室の時点でパスコードを照合し、どちらの
 // パスコードに一致したかで役割（role）を決める:
-//   サイト管理者パスコード → "siteAdmin"（管理者の機能も全部使える上位互換）
+//   サイト運営者パスコード → "siteAdmin"（管理者の機能も全部使える上位互換）
 //   管理者パスコード       → "admin"
 // どちらにも一致しなければエラーにし、入室させない（従来の
 // 「間違ったパスコードでも入室できてしまう」制限はこれで解消）。
@@ -603,7 +603,7 @@ function verifyAdminLogin_(req) {
     throw authError_("パスコードが違います");
   }
   clearAuthFailures_(key);
-  logHistory_("adminLogin", role === "siteAdmin" ? "サイト管理者" : "管理者:" + name, {
+  logHistory_("adminLogin", role === "siteAdmin" ? "サイト運営者" : "管理者:" + name, {
     role: role,
   });
   return { role: role };
@@ -622,17 +622,17 @@ function verifyAdminLogin_(req) {
 //     restoreReservations {items: [{date, startTime, bandName, memberCount, groupId}]}
 //       … 削除した予約の復元。items は削除履歴の detail.removed から組み立てる
 //     addNews {text, official, important, expiresAt, siteAdminPasscode} … お知らせ投稿
-//     deleteNews {id, siteAdminPasscode} … お知らせ削除（公式分はサイト管理者パスコード必須）
+//     deleteNews {id, siteAdminPasscode} … お知らせ削除（公式分はサイト運営者パスコード必須）
 //     listNews … お知らせ全件（期限切れ含む）を新しい順で返す
-//     listFeedback … 要望・報告の最新100件を新しい順で返す（サイト管理者専用）
-//     setFeedbackStatus {id, status} … 要望・報告の対応状況を切り替える（サイト管理者専用）
-//     deleteFeedback {id} … 要望・報告を削除する（サイト管理者専用）
+//     listFeedback … 要望・報告の最新100件を新しい順で返す（サイト運営者専用）
+//     setFeedbackStatus {id, status} … 要望・報告の対応状況を切り替える（サイト運営者専用）
+//     deleteFeedback {id} … 要望・報告を削除する（サイト運営者専用）
 //     verifyLogin … ログイン照合。パスコードがどちらのものかで役割
 //       （"admin" / "siteAdmin"）を返す。admin_ の冒頭で分岐し、
 //       通常の管理者照合は通さない
 function admin_(req) {
   var op = req.op;
-  // ログイン照合は、役割（管理者／サイト管理者）を決めるための操作なので
+  // ログイン照合は、役割（管理者／サイト運営者）を決めるための操作なので
   // 通常の管理者照合は通さない。照合・総当たり対策・履歴記録は
   // verifyAdminLogin_ が行い、ここでの共通の履歴記録も対象外にする。
   if (op === "verifyLogin") {
@@ -640,12 +640,12 @@ function admin_(req) {
     return { op: op, role: login.role };
   }
   checkAdmin_(req.adminPasscode, "admin:" + String(op || ""));
-  // 要望・報告の閲覧・対応・削除はサイト管理者専用。上の checkAdmin_ で
+  // 要望・報告の閲覧・対応・削除はサイト運営者専用。上の checkAdmin_ で
   // どちらかのパスコードであることは確認済みなので、ログイン時の役割判定と
-  // 同じ passcodeMatches_ でサイト管理者パスコードかどうかだけを判定する。
+  // 同じ passcodeMatches_ でサイト運営者パスコードかどうかだけを判定する。
   if (op === "listFeedback" || op === "setFeedbackStatus" || op === "deleteFeedback") {
     if (!passcodeMatches_("SITE_ADMIN_PASSCODE", req.adminPasscode)) {
-      throw new Error("この操作はサイト管理者専用です");
+      throw new Error("この操作はサイト運営者専用です");
     }
   }
   var actor = "管理者:" + String(req.adminName || "");
@@ -743,7 +743,7 @@ function admin_(req) {
         newsId,
         Utilities.formatDate(new Date(), TZ, "yyyy/MM/dd HH:mm:ss"),
         text,
-        official ? "サイト管理者" : String(req.adminName || ""),
+        official ? "サイト運営者" : String(req.adminName || ""),
         official,
         important,
         expiresAt,
@@ -756,7 +756,7 @@ function admin_(req) {
       var nrows = readRowsWithRowNum_("news");
       var ntarget = nrows.filter(function (r) { return String(r.id) === String(req.id); })[0];
       if (!ntarget) throw new Error("お知らせが見つかりません");
-      // 公式のお知らせは、投稿と同じくサイト管理者パスコードがないと消せない
+      // 公式のお知らせは、投稿と同じくサイト運営者パスコードがないと消せない
       if (String(ntarget.official).toLowerCase() === "true") {
         checkSiteAdmin_(req.siteAdminPasscode, "news");
       }
@@ -811,7 +811,7 @@ function admin_(req) {
       throw new Error("不明な op です: " + op);
   }
   // 履歴にパスコード類（現在のもの・新しいもの・バンドの新しいパスワード・
-  // サイト管理者パスコード）は残さない
+  // サイト運営者パスコード）は残さない
   var detail = {};
   Object.keys(req).forEach(function (k) {
     if (
