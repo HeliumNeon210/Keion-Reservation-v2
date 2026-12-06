@@ -109,7 +109,7 @@ export default function DayModal({
 
   const doDelete = async (ids: string[]) => {
     if (!deleting) return;
-    // 管理者モード中はバンドのパスワードなしで消せる
+    // 管理画面ではバンドのパスワードなしで消せる
     if (!admin) {
       const isOwn = savedBand !== null && savedBand.bandName === deleting.bandName;
       const pw = isOwn ? savedBand.password : deletePassword;
@@ -251,7 +251,7 @@ export default function DayModal({
                   )}
                   {admin ? (
                     <div className="hint">
-                      管理者モードのため、パスワードなしで消せます
+                      管理画面のため、パスワードなしで消せます
                     </div>
                   ) : isOwnBand(r) ? (
                     <div className="hint">
