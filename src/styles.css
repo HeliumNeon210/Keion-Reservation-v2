@@ -917,6 +917,12 @@ table.bandtable th {
 .newsexpires {
   color: #9a6206;
 }
+.newstitle {
+  font-size: 15px;
+  font-weight: bold;
+  color: #1d2129;
+  margin-top: 4px;
+}
 .newstext {
   font-size: 14.5px;
   color: #1d2129;
