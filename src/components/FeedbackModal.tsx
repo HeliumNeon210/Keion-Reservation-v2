@@ -111,13 +111,14 @@ export default function FeedbackModal({
               value={body}
               onChange={(e) => setBody(e.target.value)}
             />
-            <label className="f">バンド名（任意）</label>
+            <label className="f">バンド名・名前（任意）</label>
             <input
               type="text"
-              placeholder="バンド名を入力"
+              placeholder="例：〇〇バンド／名前（2年）"
               value={bandName}
               onChange={(e) => setBandName(e.target.value)}
             />
+            <div className="hint">バンド名でも、個人の名前＋学年でもOK</div>
             {error && <div className="err">{error}</div>}
             <button className="submit" onClick={submit} disabled={busy}>
               {busy ? "送信中…" : "送信する"}

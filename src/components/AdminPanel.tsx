@@ -809,7 +809,9 @@ export default function AdminPanel({
                     {f.status}
                   </span>
                   {f.bandName && (
-                    <span className="historyactor">{f.bandName}</span>
+                    <span className="historyactor">
+                      バンド名・名前：{f.bandName}
+                    </span>
                   )}
                 </div>
                 <div className="fbbody">{f.body}</div>
