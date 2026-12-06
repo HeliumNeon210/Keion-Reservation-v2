@@ -1,5 +1,5 @@
 import type { NewsItem } from "../types";
-import { fmtDate } from "./NewsSection";
+import { fmtDate, NewsText } from "./NewsSection";
 
 // 重要なお知らせを、サイトを開いたときに最初に目に入れてもらうための
 // モーダル。役割はそれだけで、閉じた後もお知らせ欄に固定表示されて
@@ -20,7 +20,7 @@ export default function NewsPopup({
           {item.author} {fmtDate(item.createdAt)}
         </div>
         <div className="popupnews">
-          <div className="newstext">{item.text}</div>
+          <NewsText text={item.text} />
         </div>
         <button className="submit" onClick={onConfirm}>
           確認しました
