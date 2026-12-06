@@ -1,5 +1,5 @@
 import type { Reservation, SlotData } from "../types";
-import { slotsForDate, toKey } from "../services/slots";
+import { displayItems, slotsForDate, toKey } from "../services/slots";
 
 const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 
@@ -50,14 +50,14 @@ export default function Calendar({ start, today, weeks, layout, reservations, sl
                 {d.getMonth() + 1}/{d.getDate()} ({wd})
                 {isToday && <span className="todaybadge">今日</span>}
               </div>
-              {slots.map((s) => (
+              {displayItems(slots).map((s) => (
                 <span
                   key={s.startHour}
                   className={
                     "ev big " + (s.reservation ? "booked" : "free") + (s.extra ? " extra" : "")
                   }
                 >
-                  {s.startHour}:00〜{s.startHour + 1}:00{" "}
+                  {s.startHour}:00〜{s.endHour}:00{" "}
                   {s.reservation ? s.reservation.bandName : "空き"}
                 </span>
               ))}
@@ -98,7 +98,7 @@ export default function Calendar({ start, today, weeks, layout, reservations, sl
                     <span className="dnum">{d.getDate()}</span>
                   )}
                   {slots.length === 0 && <span className="none">枠なし</span>}
-                  {slots.map((s) => (
+                  {displayItems(slots).map((s) => (
                     <span
                       key={s.startHour}
                       className={
@@ -107,7 +107,7 @@ export default function Calendar({ start, today, weeks, layout, reservations, sl
                         (s.extra ? " extra" : "")
                       }
                     >
-                      {s.startHour}-{s.startHour + 1}{" "}
+                      {s.startHour}-{s.endHour}{" "}
                       {s.reservation ? s.reservation.bandName : "空き"}
                     </span>
                   ))}
