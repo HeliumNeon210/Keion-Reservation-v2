@@ -1,6 +1,6 @@
-// 重要なお知らせのポップアップを「この端末で確認済みか」の記録。
-// localStorage に確認済みの id を貯める。ポップアップは最初に目に入れる
-// ためだけのもので、閉じた後もお知らせ欄でいつでも読み返せる。
+// お知らせを「この端末で見たか」の記録。localStorage に見た id を貯める。
+// 重要なお知らせのポップアップ判定と、お知らせボタン（ベル）の新着ドットの
+// 判定の両方に使う。お知らせ一覧モーダルを開くと全件が既読になる。
 const KEY = "keion-news-seen";
 
 export function loadSeenNewsIds(): string[] {
@@ -15,11 +15,21 @@ export function loadSeenNewsIds(): string[] {
 }
 
 export function markNewsSeen(id: string): void {
+  markNewsSeenMany([id]);
+}
+
+export function markNewsSeenMany(ids: string[]): void {
   try {
     const seen = loadSeenNewsIds();
-    if (!seen.includes(id)) seen.push(id);
-    localStorage.setItem(KEY, JSON.stringify(seen));
+    let changed = false;
+    for (const id of ids) {
+      if (!seen.includes(id)) {
+        seen.push(id);
+        changed = true;
+      }
+    }
+    if (changed) localStorage.setItem(KEY, JSON.stringify(seen));
   } catch {
-    // 保存できなくても致命的ではない（次回またポップアップが出るだけ）
+    // 保存できなくても致命的ではない（次回またポップアップや新着ドットが出るだけ）
   }
 }

@@ -119,6 +119,7 @@ body {
   display: flex;
   justify-content: flex-end;
   align-items: center;
+  gap: 8px;
 }
 .helpbtn {
   width: 34px;
@@ -131,6 +132,30 @@ body {
   font-weight: bold;
   cursor: pointer;
   flex-shrink: 0;
+}
+.bellbtn {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid #0ea5a5;
+  background: #e0f5f5;
+  color: #066e6e;
+  cursor: pointer;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.belldot {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #c0392b;
+  border: 2px solid #fff;
 }
 .todaybtn {
   background: var(--page-bg);
@@ -879,17 +904,17 @@ table.bandtable th {
   margin-left: 6px;
   vertical-align: 2px;
 }
-/* お知らせ欄（カレンダーの上） */
-.newsbox {
-  border-bottom: 1px solid #eef3f3;
-  padding: 12px 4px 4px;
-  margin-bottom: 4px;
+/* お知らせ一覧モーダル（ベルボタンから開く） */
+.newslist {
+  margin-top: 16px;
 }
-.newsbox-title {
-  font-size: 13px;
-  font-weight: bold;
+.newslist .newsrow:last-child {
+  margin-bottom: 0;
+}
+.newsempty {
   color: #62676e;
-  margin-bottom: 8px;
+  font-size: 14.5px;
+  margin: 16px 0 4px;
 }
 .newsrow {
   background: #f3fafa;
