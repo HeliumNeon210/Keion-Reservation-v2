@@ -153,7 +153,7 @@ export default function App() {
     setShowTheme(false);
   };
 
-  // 管理者モードの出入り。パスコード・名前・役割（ログイン照合で決定）は
+  // 管理画面の出入り。パスコード・名前・役割（ログイン照合で決定）は
   // sessionStorage に保持する
   const enterAdmin = (session: AdminSession) => {
     saveAdminSession(session);
@@ -181,7 +181,7 @@ export default function App() {
 
   // 管理者操作: API に送り、最新データを読み直す（画面は閉じない）
   const runAdmin = async (op: string, params: Record<string, unknown>) => {
-    if (!admin) throw new Error("管理者モードではありません");
+    if (!admin) throw new Error("管理画面に入っていません");
     await adminAction(op, params, {
       adminPasscode: admin.passcode,
       adminName: admin.name,
@@ -222,7 +222,7 @@ export default function App() {
 
   // 管理者としての予約削除（バンドのパスワード不要、履歴には管理者名が残る）
   const removeAdmin = async (ids: string[]) => {
-    if (!admin) throw new Error("管理者モードではありません");
+    if (!admin) throw new Error("管理画面に入っていません");
     await deleteReservations({
       ids,
       adminPasscode: admin.passcode,
@@ -351,7 +351,7 @@ export default function App() {
         {admin ? (
           <div className="adminbar">
             <span className="adminstate">
-              管理者モード中：{admin.name}
+              管理画面：{admin.name}
               {admin.role === "siteAdmin" && (
                 <span className="siteadminbadge">サイト管理者</span>
               )}
