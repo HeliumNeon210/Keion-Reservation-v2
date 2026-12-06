@@ -33,3 +33,37 @@ export function slotsForDate(
         null,
     }));
 }
+
+// 表示用アイテム: 同じグループの連続した予約は1つにまとめる（空き枠はまとめない）
+export interface DisplayItem {
+  startHour: number;
+  endHour: number; // 終了時（この時刻は含まない）
+  reservation: Reservation | null;
+  extra: boolean;
+}
+
+export function displayItems(slots: Slot[]): DisplayItem[] {
+  const items: DisplayItem[] = [];
+  for (const s of slots) {
+    const last = items[items.length - 1];
+    if (
+      last &&
+      last.reservation &&
+      s.reservation &&
+      last.reservation.groupId &&
+      last.reservation.groupId === s.reservation.groupId &&
+      last.endHour === s.startHour
+    ) {
+      last.endHour = s.startHour + 1;
+      last.extra = last.extra && s.extra;
+    } else {
+      items.push({
+        startHour: s.startHour,
+        endHour: s.startHour + 1,
+        reservation: s.reservation,
+        extra: s.extra,
+      });
+    }
+  }
+  return items;
+}
