@@ -147,9 +147,9 @@ export default function App() {
     setShowTheme(false);
   };
 
-  // 管理者モードの出入り。パスコードと名前は sessionStorage に保持する
-  const enterAdmin = (passcode: string, name: string) => {
-    const session: AdminSession = { passcode, name };
+  // 管理者モードの出入り。パスコード・名前・役割（ログイン照合で決定）は
+  // sessionStorage に保持する
+  const enterAdmin = (session: AdminSession) => {
     saveAdminSession(session);
     setAdmin(session);
     setShowAdminLogin(false);
@@ -162,9 +162,12 @@ export default function App() {
   };
 
   // パスコード変更が成功したら、保持しているセッションも新しい
-  // パスコードに差し替える（以降の操作が古いパスコードで失敗しないように）
+  // パスコードに差し替える（以降の操作が古いパスコードで失敗しないように）。
+  // ただしサイト管理者で入っている場合、セッションのパスコードは
+  // サイト管理者パスコードなので、管理者パスコードの変更では差し替えない。
   const updatePasscode = (newPasscode: string) => {
     if (!admin) return;
+    if (admin.role !== "admin") return;
     const session: AdminSession = { ...admin, passcode: newPasscode };
     saveAdminSession(session);
     setAdmin(session);
@@ -307,6 +310,9 @@ export default function App() {
           <div className="adminbar">
             <span className="adminstate">
               管理者モード中：{admin.name}
+              {admin.role === "siteAdmin" && (
+                <span className="siteadminbadge">サイト管理者</span>
+              )}
             </span>
             <button
               className="cancelbtn"

@@ -571,6 +571,43 @@ function checkAdmin_(passcode, context) {
   clearAuthFailures_(key);
 }
 
+// パスコードがスクリプトプロパティの期待値と一致するかだけを返す
+// （エラーは投げない・未設定なら false）。ログイン時の役割判定に使う。
+function passcodeMatches_(propName, passcode) {
+  var expected = PropertiesService.getScriptProperties().getProperty(propName);
+  if (!expected) return false;
+  return String(passcode || "") === expected;
+}
+
+// 管理者ログインの照合。入室の時点でパスコードを照合し、どちらの
+// パスコードに一致したかで役割（role）を決める:
+//   サイト管理者パスコード → "siteAdmin"（管理者の機能も全部使える上位互換）
+//   管理者パスコード       → "admin"
+// どちらにも一致しなければエラーにし、入室させない（従来の
+// 「間違ったパスコードでも入室できてしまう」制限はこれで解消）。
+// 総当たり対策として、ログイン専用のキー（adminLogin）で遅延式
+// カウントと authFailed の履歴記録を行う。正しいパスコードは
+// 遅延がかかっても必ず通る。パスコード自体は履歴に残さない。
+function verifyAdminLogin_(req) {
+  var passcode = String(req.adminPasscode || "");
+  var name = String(req.adminName || "").trim();
+  var key = authFailKey_("adminLogin", "");
+  applyAuthDelay_(key);
+  var role = "";
+  if (passcodeMatches_("SITE_ADMIN_PASSCODE", passcode)) role = "siteAdmin";
+  else if (passcodeMatches_("ADMIN_PASSCODE", passcode)) role = "admin";
+  if (!role) {
+    noteAuthFailure_(key);
+    logAuthFailure_(name || "管理者", "adminLogin");
+    throw authError_("パスコードが違います");
+  }
+  clearAuthFailures_(key);
+  logHistory_("adminLogin", role === "siteAdmin" ? "サイト管理者" : "管理者:" + name, {
+    role: role,
+  });
+  return { role: role };
+}
+
 // 管理者操作。req.op で分岐する。範囲入力は1時間単位に割って保存する。
 // op: addWeeklyRange {weekday, startHour, endHour}
 //     removeWeekly {weekday, startTime}
@@ -589,10 +626,20 @@ function checkAdmin_(passcode, context) {
 //     listFeedback … 要望・報告の最新100件を新しい順で返す
 //     setFeedbackStatus {id, status} … 要望・報告の対応状況を切り替える
 //     deleteFeedback {id} … 要望・報告を削除する
+//     verifyLogin … ログイン照合。パスコードがどちらのものかで役割
+//       （"admin" / "siteAdmin"）を返す。admin_ の冒頭で分岐し、
+//       通常の管理者照合は通さない
 function admin_(req) {
-  checkAdmin_(req.adminPasscode, "admin:" + String(req.op || ""));
-  var actor = "管理者:" + String(req.adminName || "");
   var op = req.op;
+  // ログイン照合は、役割（管理者／サイト管理者）を決めるための操作なので
+  // 通常の管理者照合は通さない。照合・総当たり対策・履歴記録は
+  // verifyAdminLogin_ が行い、ここでの共通の履歴記録も対象外にする。
+  if (op === "verifyLogin") {
+    var login = verifyAdminLogin_(req);
+    return { op: op, role: login.role };
+  }
+  checkAdmin_(req.adminPasscode, "admin:" + String(op || ""));
+  var actor = "管理者:" + String(req.adminName || "");
   var result = { op: op };
 
   switch (op) {

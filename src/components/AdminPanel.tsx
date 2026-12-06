@@ -134,14 +134,17 @@ export default function AdminPanel({
   const [newsText, setNewsText] = useState("");
   const [newsOfficial, setNewsOfficial] = useState(false);
   const [newsImportant, setNewsImportant] = useState(false);
-  const [newsSitePasscode, setNewsSitePasscode] = useState("");
   const [newsExpires, setNewsExpires] = useState("");
-  // 公式お知らせを消すときのサイト管理者パスコード（お知らせ id ごと）
+  // 公式お知らせを消すときのサイト管理者パスコード（お知らせ id ごと）。
+  // サイト管理者として入っている場合は入力欄を出さず、セッションの
+  // パスコードを使うので、この state は管理者ロールでのみ使う。
   const [newsDelPasscodes, setNewsDelPasscodes] = useState<
     Record<string, string>
   >({});
 
   const creds = { adminPasscode: admin.passcode, adminName: admin.name };
+  // ログイン時に決まった役割。サイト管理者は管理者の上位互換。
+  const isSiteAdmin = admin.role === "siteAdmin";
 
   // パネルを開いたときにバンド一覧と履歴を取りに行く（読み取り専用なので
   // App 側の再取得とは別に、ここで直接 API を呼ぶ）。
@@ -326,15 +329,13 @@ export default function AdminPanel({
     }
   };
 
-  // お知らせの投稿。「サイト管理者」名義はサイト管理者パスコードで
-  // 照合される（共有パスコードとは別）。
+  // お知らせの投稿。「サイト管理者」名義は、サイト管理者として
+  // ログインしているときだけ選べる（役割はログイン時にパスコードで決定）。
+  // GAS 側では従来どおりサイト管理者パスコードの照合が必須なので、
+  // セッションのパスコード（＝サイト管理者パスコード）を一緒に送る。
   const postNews = async () => {
     if (newsText.trim() === "") {
       setError("お知らせの本文を入力してください");
-      return;
-    }
-    if (newsOfficial && newsSitePasscode === "") {
-      setError("サイト管理者パスコードを入力してください");
       return;
     }
     setBusy(true);
@@ -347,12 +348,11 @@ export default function AdminPanel({
         official: newsOfficial,
         important: newsImportant,
         expiresAt: newsExpires,
-        siteAdminPasscode: newsOfficial ? newsSitePasscode : "",
+        siteAdminPasscode: newsOfficial ? admin.passcode : "",
       });
       setNewsTitle("");
       setNewsText("");
       setNewsImportant(false);
-      setNewsSitePasscode("");
       setNewsExpires("");
       setNotice("お知らせを投稿しました");
       void loadNews();
@@ -364,8 +364,10 @@ export default function AdminPanel({
   };
 
   // お知らせの削除。公式分はサイト管理者パスコードが必須（GAS 側でも照合）。
+  // サイト管理者として入っている場合はセッションのパスコードを使い、
+  // 入力は求めない。管理者ロールの場合は従来どおり入力欄で照合する。
   const deleteNews = async (item: NewsItem) => {
-    if (item.official && !newsDelPasscodes[item.id]) {
+    if (item.official && !isSiteAdmin && !newsDelPasscodes[item.id]) {
       setError("公式のお知らせを消すにはサイト管理者パスコードが必要です");
       return;
     }
@@ -375,7 +377,11 @@ export default function AdminPanel({
     try {
       await onAction("deleteNews", {
         id: item.id,
-        siteAdminPasscode: item.official ? newsDelPasscodes[item.id] : "",
+        siteAdminPasscode: item.official
+          ? isSiteAdmin
+            ? admin.passcode
+            : newsDelPasscodes[item.id]
+          : "",
       });
       setNotice("お知らせを削除しました");
       void loadNews();
@@ -392,7 +398,12 @@ export default function AdminPanel({
         <button className="x" onClick={onClose} aria-label="閉じる">
           ×
         </button>
-        <h2>管理パネル</h2>
+        <h2>
+          管理パネル
+          {isSiteAdmin && (
+            <span className="siteadminbadge">サイト管理者</span>
+          )}
+        </h2>
         <div className="msub">毎週枠・バンド・パスコード・お知らせ・履歴・要望の管理</div>
 
         {alert && (
@@ -623,24 +634,20 @@ export default function AdminPanel({
           >
             {admin.name}（自分の名前）
           </button>
-          <button
-            type="button"
-            className={"chk" + (newsOfficial ? " on" : "")}
-            onClick={() => setNewsOfficial(true)}
-          >
-            サイト管理者
-          </button>
+          {isSiteAdmin && (
+            <button
+              type="button"
+              className={"chk" + (newsOfficial ? " on" : "")}
+              onClick={() => setNewsOfficial(true)}
+            >
+              サイト管理者
+            </button>
+          )}
         </div>
-        {newsOfficial && (
-          <>
-            <label className="f">サイト管理者パスコード</label>
-            <input
-              type="password"
-              placeholder="共有パスコードとは別の、サイト管理者用パスコード"
-              value={newsSitePasscode}
-              onChange={(e) => setNewsSitePasscode(e.target.value)}
-            />
-          </>
+        {isSiteAdmin && (
+          <div className="hint">
+            サイト管理者として入っているので、「サイト管理者」名義でも投稿できます（パスコードの再入力は不要です）
+          </div>
         )}
         <label className="checkline">
           <input
@@ -691,7 +698,7 @@ export default function AdminPanel({
                 {n.title && <div className="newstitle">{n.title}</div>}
                 <div className="newstext">{n.text}</div>
                 <div className="delactions">
-                  {n.official && (
+                  {n.official && !isSiteAdmin && (
                     <input
                       type="password"
                       className="newsdelpass"
