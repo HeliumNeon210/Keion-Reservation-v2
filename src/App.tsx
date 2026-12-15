@@ -33,6 +33,11 @@ import {
 } from "./services/admin";
 import { toKey } from "./services/slots";
 import { applyTheme, loadTheme, saveTheme } from "./services/theme";
+import {
+  loadViewMode,
+  saveViewMode,
+  type ViewMode,
+} from "./services/viewMode";
 
 function startOfWeek(d: Date): Date {
   const r = new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -85,7 +90,19 @@ export default function App() {
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, []);
-  const weeks = isMobile ? 1 : 4;
+  // 表示モードはスマホ・PC共通。既定は1週間で、ボタンで
+  // カレンダー表示（4週間の表）に切り替えられる。選択は端末に保存する
+  const [viewMode, setViewMode] = useState<ViewMode>(() => loadViewMode());
+  const weeks = viewMode === "calendar" ? 4 : 1;
+  // 1週間表示はスマホでは縦リスト、PCでは1行の表。
+  // カレンダー表示はどちらも表（月カレンダー風）
+  const layout = viewMode === "calendar" || !isMobile ? "grid" : "list";
+
+  const toggleViewMode = () => {
+    const next: ViewMode = viewMode === "week" ? "calendar" : "week";
+    setViewMode(next);
+    saveViewMode(next);
+  };
 
   const reload = useCallback(async () => {
     const fresh = await fetchData();
@@ -293,13 +310,27 @@ export default function App() {
             </button>
           </div>
         </div>
+        <div className="viewbar">
+          <button
+            className="viewbtn"
+            onClick={toggleViewMode}
+            aria-pressed={viewMode === "calendar"}
+            title={
+              viewMode === "week"
+                ? "4週間のカレンダー表示に切り替え"
+                : "1週間表示に切り替え"
+            }
+          >
+            {viewMode === "week" ? "カレンダー表示" : "1週間表示"}
+          </button>
+        </div>
         {data ? (
           <>
             <Calendar
               start={start}
               today={today}
               weeks={weeks}
-              layout={isMobile ? "list" : "grid"}
+              layout={layout}
               reservations={data.reservations}
               slotData={data.slotData}
               onSelectDay={setSelected}
