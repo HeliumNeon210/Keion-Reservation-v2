@@ -6,8 +6,8 @@ const WEEKDAYS = ["日", "月", "火", "水", "木", "金", "土"];
 interface Props {
   start: Date; // 表示開始日（日曜）
   today: Date;
-  weeks: number; // 表示する週数（PC: 4、スマホ: 2）
-  layout: "grid" | "list"; // PC: 表、スマホ: 縦リスト
+  weeks: number; // 表示する週数（1週間表示: 1、カレンダー表示: 4）
+  layout: "grid" | "list"; // 表（カレンダー風）/ 縦リスト（スマホの1週間表示）
   reservations: Reservation[];
   slotData: SlotData;
   onSelectDay: (date: Date) => void;
@@ -69,7 +69,7 @@ export default function Calendar({ start, today, weeks, layout, reservations, sl
   }
 
   return (
-    <table className="cal">
+    <table className={"cal" + (weeks === 1 ? " oneweek" : "")}>
       <thead>
         <tr>
           {WEEKDAYS.map((w, i) => (
