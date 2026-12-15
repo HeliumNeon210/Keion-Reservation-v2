@@ -21,6 +21,14 @@ export default function HelpModal({ onClose }: Props) {
           <li>バンド名・パスワード・人数を入れて、予約を確定します</li>
         </ul>
 
+        <div className="sect">表示の切り替え</div>
+        <ul className="helplist">
+          <li>
+            最初は1週間分が表示されます。右上の「カレンダー表示」ボタンを押すと、4週間分のカレンダー表示に切り替わります
+          </li>
+          <li>切り替えた表示はこの端末に保存され、次回もその表示で開きます</li>
+        </ul>
+
         <div className="sect">初めて使うバンドへ</div>
         <ul className="helplist">
           <li>
